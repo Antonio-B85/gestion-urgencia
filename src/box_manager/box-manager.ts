@@ -1,6 +1,7 @@
 import type { AuditDetails, AuditLogger } from '../audit/index.js';
 import {
   asignarBox,
+  confirmarAsignacionBox,
   BoxOperationError,
   type BoxOperationDetails,
   type BoxesConfig,
@@ -26,6 +27,7 @@ import {
   AsignarBoxInputSchema,
   type BoxCommandOutcome,
   type BoxCommandRechazo,
+  ConfirmarAsignacionRemotaInputSchema,
   type InventarioSincronizado,
   LiberarBoxInputSchema,
   parseInput,
@@ -168,6 +170,62 @@ export class BoxManager implements ObservadorBoxes {
       });
       await this.#repo.persist();
       return { resultado: 'liberado', event_id: eventId, ...input };
+    });
+  }
+
+  /**
+   * Refleja localmente el box que confirmó el sistema de camas (`R5` / `CA5`).
+   * El sistema de camas es la fuente de verdad: si el box estaba ocupado por otro paciente,
+   * pasa al confirmado y se audita `BOX_CONFLICTO`. Sin mutación ante box o paciente inválidos.
+   */
+  confirmarAsignacionRemota(raw: unknown): Promise<BoxCommandOutcome> {
+    return this.#exclusivo(async () => {
+      const input = parseInput(
+        ConfirmarAsignacionRemotaInputSchema,
+        raw,
+        'confirmarAsignacionRemota',
+      );
+      const { event_id: eventId, box_id: boxId, paciente_id: pacienteId } = input;
+      const box = this.#repo.getBox(boxId);
+      const paciente = this.#repo.getPaciente(pacienteId);
+      if (box === undefined) {
+        return this.#rechazarBox({
+          event_id: eventId,
+          reason: 'BOX_INEXISTENTE',
+          box_id: boxId,
+          paciente_id: pacienteId,
+        });
+      }
+      if (paciente === undefined) {
+        return this.#rechazarBox({
+          event_id: eventId,
+          reason: 'PACIENTE_NO_EN_COLA',
+          box_id: boxId,
+          paciente_id: pacienteId,
+        });
+      }
+      const result = confirmarAsignacionBox(paciente, {
+        event_id: eventId,
+        at: this.#clock.now(),
+        box: boxId,
+      });
+      if (!result.ok) {
+        return this.#rechazo(result.error, boxId);
+      }
+      this.#repo.savePaciente(result.paciente);
+      this.#repo.saveBox(ocupar(box, pacienteId, result.paciente.ultimo_evento_at));
+      const sufijo = input.detalle === undefined ? '' : ` (${input.detalle})`;
+      const conflicto = box.estado === 'ocupado' && box.paciente_id !== pacienteId;
+      await this.#log(eventId, conflicto ? 'BOX_CONFLICTO' : 'BOX_ASIGNADO', {
+        box: boxId,
+        assigned: true,
+        new_state: result.hacia,
+        notes: conflicto
+          ? `BOX_OCUPADO: ${boxId} ocupado por ${box.paciente_id ?? '-'}; reasignado a ${pacienteId} por el sistema de camas${sufijo}`
+          : `${boxId} asignado a ${pacienteId} por el sistema de camas${sufijo}`,
+      });
+      await this.#repo.persist();
+      return { resultado: 'asignado', event_id: eventId, box_id: boxId, paciente_id: pacienteId };
     });
   }
 

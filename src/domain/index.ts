@@ -11,4 +11,5 @@ export * from './schemas/reglas-escalamiento.js';
 export * from './schemas/evento-clinico.js';
 export * from './schemas/paciente.js';
 export * from './schemas/box.js';
+export * from './schemas/sistema-camas.js';
 export * from './state-machine/transiciones.js';

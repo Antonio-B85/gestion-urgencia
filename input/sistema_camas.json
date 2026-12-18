@@ -1,0 +1,15 @@
+{
+  "conector": {
+    "timeout_ms": 3000,
+    "reintentos_max": 2
+  },
+  "simulador": {
+    "puerto": 3001,
+    "latencia_min_ms": 0,
+    "latencia_max_ms": 6000,
+    "fallos": { "uno_de_cada": 5 },
+    "factor_modo_rapido": 10,
+    "body_limit_bytes": 16384
+  },
+  "nota": "Archivo propio del proyecto (no viene del desafío), derivado de input/sistema_camas_simulado.md."
+}

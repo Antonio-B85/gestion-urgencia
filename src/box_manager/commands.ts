@@ -21,6 +21,15 @@ export const LiberarBoxInputSchema = z.strictObject({
 });
 export type LiberarBoxInput = z.infer<typeof LiberarBoxInputSchema>;
 
+/** Confirmación local de un box asignado por el sistema de camas (`R5`). */
+export const ConfirmarAsignacionRemotaInputSchema = z.strictObject({
+  paciente_id: z.string().min(1),
+  box_id: BoxIdSchema,
+  event_id: z.string().min(1),
+  detalle: z.string().min(1).optional(),
+});
+export type ConfirmarAsignacionRemotaInput = z.infer<typeof ConfirmarAsignacionRemotaInputSchema>;
+
 /** Valida la entrada de un comando de box (frontera hacia API/CLI). */
 export function parseInput<T>(schema: z.ZodType<T>, raw: unknown, comando: string): T {
   const result = schema.safeParse(raw);

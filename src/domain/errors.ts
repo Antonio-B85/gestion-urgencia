@@ -41,7 +41,11 @@ export type TransitionRejectReason =
   | 'FECHA_ANTERIOR';
 
 export type AccionTransicion =
-  TipoEvento | 'solicitar_box' | 'revertir_solicitud_box' | 'asignar_box';
+  | TipoEvento
+  | 'solicitar_box'
+  | 'revertir_solicitud_box'
+  | 'asignar_box'
+  | 'confirmar_asignacion_box';
 
 export interface DomainTransitionDetails {
   readonly event_id: string;

@@ -144,6 +144,26 @@ export function asignarBox(paciente: Paciente, comando: ComandoAsignarBox): Tran
   return aplicarInicioAtencion(ctx, paciente, comando.box, at);
 }
 
+/**
+ * `pendiente_de_box` → `en_atencion` con el box confirmado por el sistema de camas (`R5`/`CA5`).
+ * Solo aplica a un paciente cuya solicitud de box está en trámite.
+ */
+export function confirmarAsignacionBox(
+  paciente: Paciente,
+  comando: ComandoAsignarBox,
+): TransitionResult {
+  const ctx = contextoComando(paciente, comando, 'confirmar_asignacion_box');
+  const at = comando.at.toISOString();
+  const comun = validarComun(ctx, paciente, at);
+  if (comun !== null) {
+    return comun;
+  }
+  if (paciente.estado !== 'pendiente_de_box') {
+    return rechazo(ctx, 'SIN_SOLICITUD_BOX');
+  }
+  return aplicarInicioAtencion(ctx, paciente, comando.box, at);
+}
+
 export function unwrap(result: TransitionResult): TransitionSuccess {
   if (!result.ok) {
     throw result.error;
