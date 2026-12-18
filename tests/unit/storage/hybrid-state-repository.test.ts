@@ -105,6 +105,85 @@ describe('HybridStateRepository', () => {
     await expect(repo.restore()).rejects.toBeInstanceOf(SnapshotCorruptError);
   });
 
+  describe('boxes (snapshot v2)', () => {
+    const enAtencion: Paciente = {
+      ...enEspera,
+      estado: 'en_atencion',
+      atencion_at: '2026-12-16T07:00:00.000Z',
+      box: 'BOX-1',
+      ultimo_evento_at: '2026-12-16T07:00:00.000Z',
+    };
+    const ocupado = {
+      box_id: 'BOX-1',
+      estado: 'ocupado' as const,
+      paciente_id: 'PAC-201',
+      ocupado_desde: '2026-12-16T07:00:00.000Z',
+    };
+    const base = {
+      saved_at: '2026-12-16T12:00:00.000Z',
+      processed_event_ids: [],
+      last_alert_by_categoria: {},
+    };
+
+    it('persiste y restaura boxes con copias defensivas', async () => {
+      repo.savePaciente(enAtencion);
+      repo.saveBox(ocupado);
+      repo.saveBox({ box_id: 'BOX-2', estado: 'libre' });
+      await repo.persist();
+
+      const otro = new HybridStateRepository({ dataDir: dir, clock });
+      await otro.restore();
+      expect(otro.getBox('BOX-1')).toEqual(ocupado);
+      expect(otro.listBoxes()).toHaveLength(2);
+
+      const leido = otro.getBox('BOX-2');
+      if (leido === undefined) throw new Error('No encontrado');
+      leido.estado = 'ocupado';
+      expect(otro.getBox('BOX-2')).toEqual({ box_id: 'BOX-2', estado: 'libre' });
+      otro.deleteBox('BOX-2');
+      expect(otro.getBox('BOX-2')).toBeUndefined();
+    });
+
+    it('valida boxes al guardar', () => {
+      expect(() => {
+        repo.saveBox({ box_id: 'BOX-1', estado: 'ocupado' });
+      }).toThrow(StateValidationError);
+    });
+
+    it('rechaza snapshots con boxes incoherentes', async () => {
+      const casos = [
+        { pacientes: [enEspera], boxes: [ocupado] },
+        { pacientes: [enAtencion], boxes: [{ ...ocupado, box_id: 'BOX-2' }] },
+        {
+          pacientes: [enAtencion],
+          boxes: [
+            { box_id: 'BOX-1', estado: 'libre' },
+            { box_id: 'BOX-1', estado: 'libre' },
+          ],
+        },
+      ];
+      for (const caso of casos) {
+        await writeFile(repo.filePath, JSON.stringify({ version: 2, ...base, ...caso }), 'utf8');
+        await expect(repo.restore()).rejects.toBeInstanceOf(SnapshotCorruptError);
+      }
+    });
+
+    it('migra un snapshot v1 reconstruyendo la ocupación (gana el más reciente)', async () => {
+      const anterior: Paciente = {
+        ...enAtencion,
+        paciente_id: 'PAC-300',
+        atencion_at: '2026-12-16T06:30:00.000Z',
+        ultimo_evento_at: '2026-12-16T06:30:00.000Z',
+      };
+      const v1 = { version: 1, ...base, pacientes: [enAtencion, anterior, deAlta] };
+      await writeFile(repo.filePath, JSON.stringify(v1), 'utf8');
+
+      expect(await repo.restore()).toEqual({ source: 'snapshot' });
+      expect(repo.listBoxes()).toEqual([ocupado]);
+      expect(repo.toSnapshot().version).toBe(2);
+    });
+  });
+
   it('valida pacientes al guardar', () => {
     const invalido = { ...enEspera, estado: 'de_alta' as const };
     expect(() => {

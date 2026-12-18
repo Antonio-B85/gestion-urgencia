@@ -8,6 +8,7 @@ Operación vía API REST (con Swagger/OpenAPI para Postman) y CLI, sin interfaz 
 - `src/domain/` — Entidades, reglas clínicas, máquina de estados, parámetros y reloj inyectable.
 - `src/ingestion/` — Deduplicación, ordenamiento cronológico y validación de secuencia.
 - `src/queue_engine/` — Cola `MAIN_QUEUE`, prioridad y escalamiento automático único.
+- `src/box_manager/` — Inventario de boxes (`input/boxes.json`), despacho `R3`, asignación/liberación estricta y conflictos del replay.
 - `src/bed_allocator/` — Cliente resiliente hacia camas (timeout, reintentos, idempotencia).
 - `src/alerting/` — Alertas de saturación (`R7`) y registro operativo (`R6`).
 - `src/audit/` — Bitácora inmutable *append-only* (`data/audit.jsonl`).

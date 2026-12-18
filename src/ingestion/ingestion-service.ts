@@ -4,6 +4,7 @@ import {
   type DomainTransitionError,
   type EstadoPaciente,
   type EventoClinico,
+  type Paciente,
   parseFechaHora,
   type TransitionRejectReason,
 } from '../domain/index.js';
@@ -16,6 +17,14 @@ const QUEUE = 'MAIN_QUEUE';
 /** Dependencia mínima hacia el motor de cola (evita acoplarse a `QueueEngine`). */
 export interface Escalador {
   evaluarEscalamientos(): Promise<readonly unknown[]>;
+}
+
+/**
+ * Puerto hacia la gestión de boxes (evita acoplarse a `BoxManager`). Se invoca solo con
+ * eventos ya aceptados y nunca puede convertirlos en rechazos.
+ */
+export interface ObservadorBoxes {
+  onEventoAceptado(evento: EventoClinico, paciente: Paciente): Promise<void>;
 }
 
 export type IngestOutcome =
@@ -57,6 +66,7 @@ export interface IngestionServiceOptions {
   readonly audit: AuditLogger;
   readonly operatorId: string;
   readonly escalador?: Escalador;
+  readonly boxes?: ObservadorBoxes;
 }
 
 /** Pipeline de ingesta: validación Zod, idempotencia (`R1`), orden cronológico y `CA4`. */
@@ -65,12 +75,14 @@ export class IngestionService {
   readonly #audit: AuditLogger;
   readonly #operatorId: string;
   readonly #escalador: Escalador | undefined;
+  readonly #boxes: ObservadorBoxes | undefined;
 
   constructor(options: IngestionServiceOptions) {
     this.#repo = options.repo;
     this.#audit = options.audit;
     this.#operatorId = options.operatorId;
     this.#escalador = options.escalador;
+    this.#boxes = options.boxes;
   }
 
   /** Procesa un evento individual, evalúa escalamientos y persiste el snapshot. */
@@ -135,6 +147,7 @@ export class IngestionService {
       ...(evento.tipo === 'inicio_atencion' ? { box: evento.box } : {}),
       notes: `${evento.tipo} ${evento.paciente_id}`,
     });
+    await this.#boxes?.onEventoAceptado(evento, result.paciente);
     return {
       resultado: 'aceptado',
       event_id: evento.event_id,

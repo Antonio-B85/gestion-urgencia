@@ -122,6 +122,28 @@ export function revertirSolicitudBox(
   return ok(paciente.estado, { ...paciente, estado: 'en_espera', ultimo_evento_at: at });
 }
 
+/** Comando interno de asignación de box (despacho o asignación explícita). */
+export interface ComandoAsignarBox extends ComandoInterno {
+  readonly box: string;
+}
+
+/**
+ * `en_espera` (triado) → `en_atencion` con el box asignado por el sistema.
+ * Un paciente en `pendiente_de_box` pertenece al flujo del sistema de camas (`R5`).
+ */
+export function asignarBox(paciente: Paciente, comando: ComandoAsignarBox): TransitionResult {
+  const ctx = contextoComando(paciente, comando, 'asignar_box');
+  const at = comando.at.toISOString();
+  const comun = validarComun(ctx, paciente, at);
+  if (comun !== null) {
+    return comun;
+  }
+  if (paciente.estado === 'pendiente_de_box') {
+    return rechazo(ctx, 'BOX_EN_TRAMITE');
+  }
+  return aplicarInicioAtencion(ctx, paciente, comando.box, at);
+}
+
 export function unwrap(result: TransitionResult): TransitionSuccess {
   if (!result.ok) {
     throw result.error;

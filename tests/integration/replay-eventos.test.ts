@@ -3,7 +3,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { FileAuditLogger } from '../../src/audit/index.js';
-import { ManualClock } from '../../src/domain/index.js';
+import { BoxManager } from '../../src/box_manager/index.js';
+import { loadBoxesConfig, ManualClock } from '../../src/domain/index.js';
 import { IngestionService, loadEventosJsonl } from '../../src/ingestion/index.js';
 import { loadQueuePolicy, QueueEngine, type QueueEntry } from '../../src/queue_engine/index.js';
 import { HybridStateRepository } from '../../src/storage/index.js';
@@ -43,6 +44,7 @@ interface Sistema {
   readonly audit: FileAuditLogger;
   readonly ingesta: IngestionService;
   readonly cola: QueueEngine;
+  readonly boxes: BoxManager;
 }
 
 async function crearSistema(dataDir: string, corte: string): Promise<Sistema> {
@@ -51,9 +53,29 @@ async function crearSistema(dataDir: string, corte: string): Promise<Sistema> {
   await repo.restore();
   const audit = new FileAuditLogger({ dataDir, clock });
   const policy = await loadQueuePolicy({ inputDir: INPUT_DIR });
+  const config = await loadBoxesConfig({ inputDir: INPUT_DIR });
   const cola = new QueueEngine({ repo, audit, clock, policy, operatorId: 'replay' });
-  const ingesta = new IngestionService({ repo, audit, operatorId: 'replay', escalador: cola });
-  return { repo, audit, ingesta, cola };
+  const boxes = new BoxManager({ repo, audit, clock, queue: cola, config, operatorId: 'replay' });
+  await boxes.sincronizarInventario();
+  const ingesta = new IngestionService({
+    repo,
+    audit,
+    operatorId: 'replay',
+    escalador: cola,
+    boxes,
+  });
+  return { repo, audit, ingesta, cola, boxes };
+}
+
+/** Invariantes de ocupación: un ocupante por box y cada ocupante en atención en ese box. */
+function expectInvariantesBoxes(sistema: Sistema): void {
+  const ocupados = sistema.boxes.listarBoxes().filter((box) => box.estado === 'ocupado');
+  const ocupantes = ocupados.map((box) => box.paciente_id);
+  expect(new Set(ocupantes).size).toBe(ocupantes.length);
+  for (const box of ocupados) {
+    const paciente = sistema.repo.getPaciente(box.paciente_id ?? '');
+    expect(paciente).toMatchObject({ estado: 'en_atencion', box: box.box_id });
+  }
 }
 
 const resumen = (cola: readonly QueueEntry[]): unknown[] =>
@@ -121,6 +143,47 @@ describe('replay de input/eventos.jsonl', () => {
     expect(await sistema.audit.query({ action: 'EVENTO_RECHAZADO' })).toHaveLength(
       esperado.rechazados.length,
     );
+  });
+
+  it('boxes hasta las 12:00: conflictos de los datos auditados sin rechazos extra', async () => {
+    const esperado = ejemplos.dia_completo;
+    const sistema = await crearSistema(dir, esperado.corte);
+
+    const report = await sistema.ingesta.ingestarLote(lineas, { hasta: fecha(esperado.corte) });
+
+    expect(report.rechazados.map((r) => r.event_id).sort()).toEqual(
+      [...esperado.rechazados].sort(),
+    );
+    // Con "el último ocupante reemplaza al anterior", input/eventos.jsonl asigna 14 veces un box
+    // aún ocupado antes del corte (p. ej. EV-0015). EV-0145 no cuenta: PAC-236 liberó BOX-7 a las 11:08.
+    const conflictos = await sistema.audit.query({ action: 'BOX_CONFLICTO', notes: 'BOX_OCUPADO' });
+    expect(conflictos.map((c) => c.event_id)).toEqual([
+      'EV-0015',
+      'EV-0043',
+      'EV-0054',
+      'EV-0056',
+      'EV-0069',
+      'EV-0108',
+      'EV-0114',
+      'EV-0124',
+      'EV-0127',
+      'EV-0137',
+      'EV-0139',
+      'EV-0141',
+      'EV-0144',
+      'EV-0146',
+    ]);
+    expect(conflictos[0]).toMatchObject({ event_id: 'EV-0015', details: { box: 'BOX-2' } });
+    expect(
+      await sistema.audit.query({ action: 'BOX_CONFLICTO', notes: 'BOX_INEXISTENTE' }),
+    ).toEqual([]);
+    expect(await sistema.audit.query({ action: 'BOX_RECHAZADO' })).toEqual([]);
+    expectInvariantesBoxes(sistema);
+
+    const restaurado = await crearSistema(dir, esperado.corte);
+    expect(restaurado.boxes.listarBoxes()).toEqual(sistema.boxes.listarBoxes());
+    await restaurado.ingesta.ingestarLote(lineas, { hasta: fecha(esperado.corte) });
+    expect(restaurado.boxes.listarBoxes()).toEqual(sistema.boxes.listarBoxes());
   });
 
   it('el snapshot restaura la misma cola y reingestar no cambia nada', async () => {

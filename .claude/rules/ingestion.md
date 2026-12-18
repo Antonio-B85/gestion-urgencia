@@ -12,4 +12,5 @@ paths:
 4. **Rechazos (`CA4`):** Ante `DomainTransitionError`, no guardar el paciente, marcar el `event_id` como procesado y auditar `EVENTO_RECHAZADO` con `reason`.
 5. **Persistencia:** Evento individual → un `persist()` por evento; lote → un único `persist()` al final, después de evaluar escalamientos.
 6. **`MAIN_QUEUE` derivada:** La cola no se almacena aparte; se deriva del estado de cada paciente (ver `.claude/rules/queue_engine.md`).
-7. **Rutas:** `loadEventosJsonl` confina la ruta con `resolveWithin` dentro de `input/`.
+7. **Puerto `ObservadorBoxes`:** Tras guardar un evento aceptado se invoca `onEventoAceptado(evento, paciente)` (opcional, implementado por `BoxManager`). No puede convertir el evento en rechazo ni persistir por su cuenta.
+8. **Rutas:** `loadEventosJsonl` confina la ruta con `resolveWithin` dentro de `input/`.

@@ -1,6 +1,8 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  type BoxState,
+  BoxStateSchema,
   type Categoria,
   CategoriaSchema,
   type Clock,
@@ -12,7 +14,12 @@ import {
   resolveWithin,
 } from '../domain/index.js';
 import { SnapshotCorruptError, StateValidationError } from './errors.js';
-import { SNAPSHOT_VERSION, type StateSnapshot, StateSnapshotSchema } from './snapshot-schema.js';
+import {
+  migrarSnapshot,
+  PersistedSnapshotSchema,
+  SNAPSHOT_VERSION,
+  type StateSnapshot,
+} from './snapshot-schema.js';
 import type { IStateRepository, RestoreResult } from './state-repository.js';
 
 export const DEFAULT_SNAPSHOT_FILE = 'state.snapshot.json';
@@ -32,6 +39,7 @@ export class HybridStateRepository implements IStateRepository {
   readonly #pacientes = new Map<string, Paciente>();
   readonly #processed = new Set<string>();
   readonly #lastAlerts = new Map<Categoria, string>();
+  readonly #boxes = new Map<string, BoxState>();
   #pending: Promise<void> = Promise.resolve();
 
   constructor(options: HybridStateRepositoryOptions) {
@@ -68,6 +76,27 @@ export class HybridStateRepository implements IStateRepository {
     this.#processed.add(eventId);
   }
 
+  getBox(boxId: string): BoxState | undefined {
+    const box = this.#boxes.get(boxId);
+    return box === undefined ? undefined : structuredClone(box);
+  }
+
+  saveBox(box: BoxState): void {
+    const result = BoxStateSchema.safeParse(box);
+    if (!result.success) {
+      throw new StateValidationError('Box inválido', formatZodIssues(result.error));
+    }
+    this.#boxes.set(result.data.box_id, structuredClone(result.data));
+  }
+
+  deleteBox(boxId: string): void {
+    this.#boxes.delete(boxId);
+  }
+
+  listBoxes(): BoxState[] {
+    return [...this.#boxes.values()].map((box) => structuredClone(box));
+  }
+
   getLastAlert(categoria: Categoria): string | undefined {
     return this.#lastAlerts.get(categoria);
   }
@@ -87,6 +116,7 @@ export class HybridStateRepository implements IStateRepository {
       pacientes: this.listPacientes(),
       processed_event_ids: [...this.#processed],
       last_alert_by_categoria: lastAlerts,
+      boxes: this.listBoxes(),
     };
   }
 
@@ -130,6 +160,9 @@ export class HybridStateRepository implements IStateRepository {
     for (const [categoria, value] of Object.entries(snapshot.last_alert_by_categoria)) {
       this.#setAlertFromSnapshot(categoria, value);
     }
+    for (const box of snapshot.boxes) {
+      this.#boxes.set(box.box_id, box);
+    }
   }
 
   #setAlertFromSnapshot(key: string, value: string | undefined): void {
@@ -143,6 +176,7 @@ export class HybridStateRepository implements IStateRepository {
     this.#pacientes.clear();
     this.#processed.clear();
     this.#lastAlerts.clear();
+    this.#boxes.clear();
   }
 }
 
@@ -158,9 +192,9 @@ function parseSnapshot(raw: string, source: string): StateSnapshot {
   } catch (error: unknown) {
     throw new SnapshotCorruptError(`JSON inválido en ${source}`, [], { cause: error });
   }
-  const result = StateSnapshotSchema.safeParse(json);
+  const result = PersistedSnapshotSchema.safeParse(json);
   if (!result.success) {
     throw new SnapshotCorruptError(`Snapshot inválido en ${source}`, formatZodIssues(result.error));
   }
-  return result.data;
+  return migrarSnapshot(result.data);
 }

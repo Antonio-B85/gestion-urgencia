@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asignarBox,
   aplicarEvento,
   aplicarEventoOrThrow,
   DomainTransitionError,
@@ -126,6 +127,42 @@ describe('máquina de estados: flujo pendiente_de_box', () => {
 
   it('no solicita box sin triage', () => {
     expectRechazo(solicitarBox(enEstado([llegada]), { event_id: 'REQ-1', at }), 'SIN_TRIAGE');
+  });
+});
+
+describe('máquina de estados: asignar_box (comando interno)', () => {
+  const at = new Date('2026-12-16T06:40:00.000Z');
+  const comando = { event_id: 'ASG-PAC-1', at, box: 'BOX-4' };
+
+  it('en_espera triado → en_atencion con box y hora del comando', () => {
+    const result = asignarBox(enEstado([llegada, triage]), comando);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result).toMatchObject({ desde: 'en_espera', hacia: 'en_atencion' });
+    expect(result.paciente).toMatchObject({
+      box: 'BOX-4',
+      atencion_at: '2026-12-16T06:40:00.000Z',
+      ultimo_evento_at: '2026-12-16T06:40:00.000Z',
+    });
+  });
+
+  it('rechaza sin triage, en trámite, en atención, de alta y con fecha anterior', () => {
+    expectRechazo(asignarBox(enEstado([llegada]), comando), 'SIN_TRIAGE');
+    const pendiente = solicitarBox(enEstado([llegada, triage]), { event_id: 'REQ-1', at });
+    if (!pendiente.ok) throw pendiente.error;
+    expectRechazo(asignarBox(pendiente.paciente, comando), 'BOX_EN_TRAMITE');
+    expectRechazo(asignarBox(enEstado([llegada, triage, inicio]), comando), 'ATENCION_DUPLICADA');
+    expectRechazo(
+      asignarBox(enEstado([llegada, triage, inicio, alta]), comando),
+      'PACIENTE_DE_ALTA',
+    );
+    expectRechazo(
+      asignarBox(enEstado([llegada, triage]), {
+        ...comando,
+        at: new Date('2026-12-16T06:01:00.000Z'),
+      }),
+      'FECHA_ANTERIOR',
+    );
   });
 });
 

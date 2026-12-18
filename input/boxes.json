@@ -1,0 +1,13 @@
+{
+  "boxes": [
+    { "box_id": "BOX-1" },
+    { "box_id": "BOX-2" },
+    { "box_id": "BOX-3" },
+    { "box_id": "BOX-4" },
+    { "box_id": "BOX-5" },
+    { "box_id": "BOX-6" },
+    { "box_id": "BOX-7" },
+    { "box_id": "BOX-8" }
+  ],
+  "nota": "Archivo propio del proyecto (no viene del desafío), derivado de los boxes usados en eventos.jsonl. Los datos no definen tipos de box, compatibilidad por categoría ni tiempos de limpieza."
+}
