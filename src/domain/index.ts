@@ -7,6 +7,7 @@ export { hasErrorCode } from './security/node-errors.js';
 export * from './schemas/categoria.js';
 export * from './schemas/fecha-hora.js';
 export * from './schemas/tiempos-objetivo.js';
+export * from './schemas/reglas-escalamiento.js';
 export * from './schemas/evento-clinico.js';
 export * from './schemas/paciente.js';
 export * from './state-machine/transiciones.js';

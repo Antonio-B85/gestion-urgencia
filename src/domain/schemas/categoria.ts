@@ -21,3 +21,8 @@ export function toCategoria(numero: number): Categoria {
 export function toNumeroCategoria(categoria: Categoria): number {
   return CATEGORIAS.indexOf(categoria) + 1;
 }
+
+/** Categoría inmediatamente más urgente (`C5 → C4 … C2 → C1`); `null` para `C1`. */
+export function categoriaSuperior(categoria: Categoria): Categoria | null {
+  return CATEGORIAS[CATEGORIAS.indexOf(categoria) - 1] ?? null;
+}

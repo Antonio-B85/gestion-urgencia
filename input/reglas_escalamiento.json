@@ -1,0 +1,5 @@
+{
+  "factor_umbral": 2,
+  "categoria_tope": "C2",
+  "nota": "Se escala un nivel (una sola vez) cuando la espera desde el triage supera factor_umbral x tiempo objetivo. categoria_tope es la categoría más urgente alcanzable por escalamiento. Derivado de ejemplos_aceptacion.json."
+}
