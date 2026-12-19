@@ -7,3 +7,5 @@ data/audit.jsonl
 .env
 *.log
 .DS_Store
+
+data/archivo/
