@@ -14,6 +14,10 @@
     "test": "vitest run --passWithNoTests",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "dev": "tsx src/api_cli/main.ts",
+    "start": "node dist/api_cli/main.js",
+    "cli": "tsx src/api_cli/cli.ts",
+    "procesar-lote": "tsx src/api_cli/cli.ts",
     "sim:camas": "tsx src/bed_simulator/main.ts",
     "start:camas": "node dist/bed_simulator/main.js"
   },
