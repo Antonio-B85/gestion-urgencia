@@ -27,6 +27,14 @@ export interface ObservadorBoxes {
   onEventoAceptado(evento: EventoClinico, paciente: Paciente): Promise<void>;
 }
 
+/**
+ * Puerto hacia las alertas de saturación `R7` (evita acoplarse a `AlertManager`). Se invoca
+ * después de evaluar escalamientos, para contar con la categoría vigente.
+ */
+export interface MonitorSaturacion {
+  evaluarSaturacion(): Promise<readonly unknown[]>;
+}
+
 export type IngestOutcome =
   | {
       readonly resultado: 'aceptado';
@@ -67,6 +75,7 @@ export interface IngestionServiceOptions {
   readonly operatorId: string;
   readonly escalador?: Escalador;
   readonly boxes?: ObservadorBoxes;
+  readonly saturacion?: MonitorSaturacion;
 }
 
 /** Pipeline de ingesta: validación Zod, idempotencia (`R1`), orden cronológico y `CA4`. */
@@ -76,6 +85,7 @@ export class IngestionService {
   readonly #operatorId: string;
   readonly #escalador: Escalador | undefined;
   readonly #boxes: ObservadorBoxes | undefined;
+  readonly #saturacion: MonitorSaturacion | undefined;
 
   constructor(options: IngestionServiceOptions) {
     this.#repo = options.repo;
@@ -83,6 +93,7 @@ export class IngestionService {
     this.#operatorId = options.operatorId;
     this.#escalador = options.escalador;
     this.#boxes = options.boxes;
+    this.#saturacion = options.saturacion;
   }
 
   /** Procesa un evento individual, evalúa escalamientos y persiste el snapshot. */
@@ -92,6 +103,7 @@ export class IngestionService {
       ? await this.#procesarValidado(validado.evento)
       : await this.#registrarInvalido(raw, validado.error.issues);
     await this.#escalador?.evaluarEscalamientos();
+    await this.#saturacion?.evaluarSaturacion();
     await this.#repo.persist();
     return outcome;
   }
@@ -117,6 +129,7 @@ export class IngestionService {
       outcomes.push(await this.#procesarValidado(evento));
     }
     const escalamientos = (await this.#escalador?.evaluarEscalamientos())?.length ?? 0;
+    await this.#saturacion?.evaluarSaturacion();
     await this.#repo.persist();
     return buildReport(
       raws.length,

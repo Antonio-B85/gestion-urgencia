@@ -14,3 +14,4 @@ paths:
 6. **`MAIN_QUEUE` derivada:** La cola no se almacena aparte; se deriva del estado de cada paciente (ver `.claude/rules/queue_engine.md`).
 7. **Puerto `ObservadorBoxes`:** Tras guardar un evento aceptado se invoca `onEventoAceptado(evento, paciente)` (opcional, implementado por `BoxManager`). No puede convertir el evento en rechazo ni persistir por su cuenta.
 8. **Rutas:** `loadEventosJsonl` confina la ruta con `resolveWithin` dentro de `input/`.
+9. **Puerto `MonitorSaturacion`:** Opcional (implementado por `AlertManager`). Se invoca `evaluarSaturacion()` **después** de `evaluarEscalamientos()` y antes de `persist()`, tanto en `ingestarEvento` como en `ingestarLote`. Para reproducir las alertas `R7` del día, el replay debe ser evento a evento (`ingestarEvento`) con el `Clock` en la `fecha_hora` de cada evento; `ingestarLote` solo evalúa una vez al final.

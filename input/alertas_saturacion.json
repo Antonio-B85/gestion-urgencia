@@ -1,0 +1,6 @@
+{
+  "umbral_pacientes": 5,
+  "ventana_supresion_minutos": 60,
+  "categorias_habilitadas_por_defecto": ["C3"],
+  "nota": "R7: alerta al Jefe de Turno cuando una categoría habilitada tiene al menos umbral_pacientes esperando en MAIN_QUEUE (categoría vigente tras escalamiento); máximo una alerta por categoría dentro de ventana_supresion_minutos."
+}
