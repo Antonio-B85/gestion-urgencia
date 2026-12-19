@@ -3,3 +3,7 @@ export * from './errors.js';
 export * from './audit-logger.js';
 export * from './file-audit-logger.js';
 export * from './in-memory-audit-logger.js';
+export * from './correlation.js';
+export * from './metrics.js';
+export * from './deep-freeze.js';
+export * from './auditor-service.js';

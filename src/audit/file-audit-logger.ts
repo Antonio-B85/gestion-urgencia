@@ -3,8 +3,8 @@ import path from 'node:path';
 import { type Clock, hasErrorCode, resolveWithin } from '../domain/index.js';
 import {
   type AuditLogger,
+  aplicarConsulta,
   buildAuditEntry,
-  matchesQuery,
   parseAuditQuery,
 } from './audit-logger.js';
 import { AuditReadError } from './errors.js';
@@ -13,6 +13,8 @@ import {
   type AuditEntryInput,
   AuditEntrySchema,
   type AuditQuery,
+  type AuditReadResult,
+  type LineaCorrupta,
 } from './schema.js';
 
 export const DEFAULT_AUDIT_FILE = 'audit.jsonl';
@@ -23,7 +25,10 @@ export interface FileAuditLoggerOptions {
   readonly fileName?: string;
 }
 
-/** Bitácora append-only en JSONL, confinada dentro de `data/`. */
+/**
+ * Bitácora append-only en JSONL, confinada dentro de `data/`.
+ * No existe ninguna operación que edite, trunque o borre líneas previas.
+ */
 export class FileAuditLogger implements AuditLogger {
   readonly filePath: string;
   readonly #clock: Clock;
@@ -43,11 +48,26 @@ export class FileAuditLogger implements AuditLogger {
     return structuredClone(entry);
   }
 
+  /** Consulta estricta: una línea corrupta lanza `AuditReadError`. */
   async query(filter: AuditQuery = {}): Promise<AuditEntry[]> {
     const criteria = parseAuditQuery(filter);
-    await this.#pending;
-    const entries = await this.#readAll();
-    return entries.filter((entry) => matchesQuery(entry, criteria));
+    const lineas = await this.#leerLineas();
+    return aplicarConsulta(lineas.map(parseLineOrThrow), criteria);
+  }
+
+  /** Lectura tolerante: omite las líneas corruptas y las informa con su número. */
+  async leerHistorial(): Promise<AuditReadResult> {
+    const registros: AuditEntry[] = [];
+    const lineasCorruptas: LineaCorrupta[] = [];
+    for (const linea of await this.#leerLineas()) {
+      const parsed = parseLine(linea);
+      if (parsed.ok) {
+        registros.push(parsed.entry);
+      } else {
+        lineasCorruptas.push({ linea: linea.lineNumber, motivo: parsed.motivo });
+      }
+    }
+    return { registros, lineas_corruptas: lineasCorruptas };
   }
 
   async #appendLine(line: string): Promise<void> {
@@ -55,7 +75,9 @@ export class FileAuditLogger implements AuditLogger {
     await appendFile(this.filePath, line, { encoding: 'utf8', flag: 'a' });
   }
 
-  async #readAll(): Promise<AuditEntry[]> {
+  /** Espera las escrituras en curso y devuelve las líneas no vacías con su número. */
+  async #leerLineas(): Promise<LineaJsonl[]> {
+    await this.#pending;
     let raw: string;
     try {
       raw = await readFile(this.filePath, 'utf8');
@@ -67,26 +89,42 @@ export class FileAuditLogger implements AuditLogger {
     }
     return raw
       .split(/\r?\n/)
-      .map((line, index) => ({ line, lineNumber: index + 1 }))
-      .filter(({ line }) => line.trim() !== '')
-      .map(({ line, lineNumber }) => parseLine(line, lineNumber));
+      .map((text, index) => ({ text, lineNumber: index + 1 }))
+      .filter(({ text }) => text.trim() !== '');
   }
 }
 
-function parseLine(line: string, lineNumber: number): AuditEntry {
+interface LineaJsonl {
+  readonly text: string;
+  readonly lineNumber: number;
+}
+
+type LineaParseada =
+  | { readonly ok: true; readonly entry: AuditEntry }
+  | { readonly ok: false; readonly motivo: string; readonly cause: unknown };
+
+function parseLine({ text, lineNumber }: LineaJsonl): LineaParseada {
   let json: unknown;
   try {
-    json = JSON.parse(line);
+    json = JSON.parse(text);
   } catch (error: unknown) {
-    throw new AuditReadError(`JSON inválido en línea ${String(lineNumber)}`, lineNumber, {
-      cause: error,
-    });
+    return { ok: false, motivo: `JSON inválido en línea ${String(lineNumber)}`, cause: error };
   }
   const result = AuditEntrySchema.safeParse(json);
   if (!result.success) {
-    throw new AuditReadError(`Registro inválido en línea ${String(lineNumber)}`, lineNumber, {
+    return {
+      ok: false,
+      motivo: `Registro inválido en línea ${String(lineNumber)}`,
       cause: result.error,
-    });
+    };
   }
-  return result.data;
+  return { ok: true, entry: result.data };
+}
+
+function parseLineOrThrow(linea: LineaJsonl): AuditEntry {
+  const parsed = parseLine(linea);
+  if (!parsed.ok) {
+    throw new AuditReadError(parsed.motivo, linea.lineNumber, { cause: parsed.cause });
+  }
+  return parsed.entry;
 }
