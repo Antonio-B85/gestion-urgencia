@@ -110,7 +110,7 @@ Las rutas están agrupadas en Swagger UI por actor:
 |                            | `POST /api/boxes/reprocesar-pendientes`    | Reprocesa los `pendiente_de_box` en orden `R3` con su clave original.                                      |
 |                            | `GET /api/alertas?canal=R7\|R6`            | Alertas de saturación `R7` y operativas `R6`, en canales separados.                                        |
 |                            | `PATCH /api/alertas/config`                | Habilita/deshabilita categorías para `R7` en caliente.                                                     |
-| **Auditor (solo lectura)** | `GET /api/auditoria`                       | Consulta con filtros combinados (AND) y paginación.                                                        |
+| **Auditor (solo lectura)** | `GET /api/auditoria`                       | Lista la bitácora completa; admite filtros de manera opcional combinados (AND) y paginación.               |
 |                            | `GET /api/auditoria/pacientes/:pacienteId` | Línea de tiempo inmutable de un paciente.                                                                  |
 |                            | `GET /api/auditoria/eventos/:eventId`      | Registros de un `event_id` (original, duplicados, rechazos).                                               |
 |                            | `GET /api/auditoria/metricas`              | Conteos por acción, escalamientos, camas/`R6` e ingesta.                                                   |
