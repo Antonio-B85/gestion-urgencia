@@ -16,6 +16,7 @@ paths:
    - `body`, `querystring` y `params` se validan con `z.strictObject` mediante `parsear()`, antes de llamar a cualquier servicio.
    - El validador AJV de Fastify está desactivado (`setValidatorCompiler`). Los `schema` de ruta (`docRuta` + `z.toJSONSchema`) solo documentan OpenAPI y salen del mismo esquema Zod.
 5. **Límites de cuerpo:** `bodyLimit` es de **16 KiB** por defecto y de **256 KiB** solo en `POST /api/eventos/lote`, para que quepa el `input/eventos.jsonl` completo. Si se supera, responde 413.
+   - **Formatos de la API (lote):** `application/json` (`{ eventos: [...] }`) **y** JSONL crudo (`text/plain`, `application/x-ndjson`). `parsearLoteJsonl` (`src/api_cli/jsonl.ts`) lo convierte en `{ eventos }` y pasa por el mismo `LoteBodySchema`. El parser se registra solo en el sub-plugin del lote; una línea mal formada o un cuerpo sin eventos responde 400 con el número de línea, sin exponer su contenido.
 6. **Errores sanitizados (`mapearError`):** Las respuestas tienen la forma `{ codigo, mensaje, detalles? }` y nunca llevan `stack`, `cause` ni rutas (`PathSecurityError` se informa como "Ruta no permitida").
 
    | Estado | Errores |
@@ -31,6 +32,7 @@ paths:
    - El CLI resuelve `--input` con `resolveWithin(projectRoot, …)` y `--data-dir` con `resolveWithin(dataRoot, …)`.
    - El servidor resuelve `DATA_DIR` dentro del proyecto.
    - Rutas absolutas o con `..` que salen de la raíz: código de salida 1 en el CLI, 400 en HTTP.
+   - **Formato del CLI:** `procesar-lote` lee **exclusivamente `.jsonl`** (un evento por línea, vía `loadEventosJsonl`). No admite `.json` estándar (`[...]` o `{ eventos: [...] }`): cada línea se trataría como un evento inválido. El JSON estándar se envía por la API.
 8. **Reloj:** Prohibido `new Date()` / `Date.now()`; la hora sale de `Clock`.
    - `CLOCK_MODE=manual` + `CLOCK_INICIO` crean un `ManualClock`.
    - `POST /api/simulacion/avanzar-tiempo` responde 409 con `SystemClock`.

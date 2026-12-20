@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { BODY_LIMIT_LOTE, type Sistema, TAGS_OPENAPI } from '../../src/api_cli/index.js';
@@ -378,5 +378,190 @@ describe('API REST: criterios de aceptación CA1–CA6 con fastify.inject', () =
     });
     expect(res.statusCode).toBe(200);
     expect(json(res)).toMatchObject({ total: eventos.length, rechazos_validacion: 0 });
+  });
+
+  describe('lote en JSONL crudo (text/plain, application/x-ndjson)', () => {
+    const LLEGADA =
+      '{"event_id":"L-1","paciente_id":"PAC-J1","tipo":"llegada","fecha_hora":"2026-12-16T07:00"}';
+    const TRIAGE =
+      '{"event_id":"T-1","paciente_id":"PAC-J1","tipo":"triage","fecha_hora":"2026-12-16T07:05","categoria":3}';
+
+    function enviarJsonl(
+      api: FastifyInstance,
+      payload: string,
+      tipo = 'text/plain',
+    ): Promise<LightMyRequestResponse> {
+      return api.inject({
+        method: 'POST',
+        url: '/api/eventos/lote',
+        payload,
+        headers: { 'content-type': tipo },
+      });
+    }
+
+    it('ingiere el input/eventos.jsonl real pegado como text/plain, igual que la vía JSON', async () => {
+      const crudo = await readFile(path.join(INPUT_DIR, 'eventos.jsonl'), 'utf8');
+      const lineas = crudo.split(/\r?\n/).filter((l) => l.trim() !== '').length;
+      expect(Buffer.byteLength(crudo)).toBeLessThanOrEqual(BODY_LIMIT_LOTE);
+
+      const { app: api } = await levantar('2026-12-16T12:00');
+      const res = await enviarJsonl(api, crudo);
+      expect(res.statusCode).toBe(200);
+      expect(json(res)).toMatchObject({ total: lineas, rechazos_validacion: 0 });
+
+      const dirJson = await createTempDir('api-rest-json');
+      try {
+        const creado = await crearAppDePrueba(dirJson, new ManualClock(fecha('2026-12-16T12:00')));
+        const viaJson = await creado.app.inject({
+          method: 'POST',
+          url: '/api/eventos/lote',
+          payload: { eventos: await eventosDelDataset() },
+        });
+        expect(json(res)).toEqual(json(viaJson));
+        await creado.app.close();
+      } finally {
+        await removeDir(dirJson);
+      }
+    });
+
+    it('acepta application/x-ndjson con CRLF, BOM y líneas en blanco', async () => {
+      const { app: api } = await levantar('2026-12-16T07:10');
+      const res = await enviarJsonl(
+        api,
+        `\uFEFF${LLEGADA}\r\n\r\n   \r\n${TRIAGE}\r\n`,
+        'application/x-ndjson',
+      );
+      expect(res.statusCode).toBe(200);
+      expect(json(res)).toMatchObject({ total: 2, aceptados: 2, rechazos_validacion: 0 });
+      expect((await cola(api)).map((f) => f.paciente_id)).toEqual(['PAC-J1']);
+    });
+
+    it('400 sanitizado ante una línea con JSON mal formado, sin ingerir nada', async () => {
+      const { app: api } = await levantar('2026-12-16T07:10');
+      const res = await enviarJsonl(api, `${LLEGADA}\n{"event_id": "SECRETO-1", \n${TRIAGE}`);
+      expect(res.statusCode).toBe(400);
+      expect(json(res)).toEqual({
+        codigo: 'VALIDACION',
+        mensaje: 'JSONL inválido',
+        detalles: ['Línea 2: JSON mal formado'],
+      });
+      expect(res.body).not.toContain('SECRETO');
+      expect(res.body).not.toContain('stack');
+      expect(json(await api.inject({ method: 'GET', url: '/api/auditoria' }))).toMatchObject({
+        total: 0,
+      });
+    });
+
+    it('400 ante un cuerpo vacío o solo con espacios', async () => {
+      const { app: api } = await levantar('2026-12-16T07:10');
+      for (const payload of ['', '  \n \r\n ']) {
+        const res = await enviarJsonl(api, payload);
+        expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+        expect(json(res)).toMatchObject({ codigo: 'VALIDACION' });
+      }
+    });
+
+    it('campos extra (z.strictObject) y alta sin triage (CA4): misma lógica que el lote JSON', async () => {
+      const { app: api } = await levantar('2026-12-16T07:30');
+      const extra =
+        '{"event_id":"X-1","paciente_id":"PAC-J2","tipo":"llegada","fecha_hora":"2026-12-16T07:00","inyectado":true}';
+      const llegada =
+        '{"event_id":"L-3","paciente_id":"PAC-J3","tipo":"llegada","fecha_hora":"2026-12-16T07:00"}';
+      const alta =
+        '{"event_id":"A-3","paciente_id":"PAC-J3","tipo":"alta","fecha_hora":"2026-12-16T07:20"}';
+
+      const res = await enviarJsonl(api, [extra, llegada, alta].join('\n'));
+      expect(res.statusCode).toBe(200);
+      expect(json(res)).toMatchObject({
+        total: 3,
+        aceptados: 1,
+        rechazos_validacion: 1,
+        rechazos_secuencia: 1,
+        rechazados: [{ event_id: 'A-3', reason: 'SIN_TRIAGE' }],
+        invalidos: [{ event_id: 'X-1' }],
+      });
+      for (const eventId of ['X-1', 'A-3']) {
+        const traza = RegistrosSchema.parse(
+          json(await api.inject({ method: 'GET', url: `/api/auditoria/eventos/${eventId}` })),
+        );
+        expect(
+          traza.registros.map((r) => r.action),
+          eventId,
+        ).toEqual(['EVENTO_RECHAZADO']);
+      }
+    });
+
+    it('el parser JSONL queda acotado al lote: POST /api/eventos no interpreta text/plain', async () => {
+      const { app: api } = await levantar('2026-12-16T07:10');
+      const res = await api.inject({
+        method: 'POST',
+        url: '/api/eventos',
+        payload: LLEGADA,
+        headers: { 'content-type': 'text/plain' },
+      });
+      // Parser text/plain nativo de Fastify: llega un string y Zod lo rechaza (sin ingesta).
+      expect(res.statusCode).toBe(400);
+      expect(json(res)).toMatchObject({ codigo: 'VALIDACION' });
+      expect(json(await api.inject({ method: 'GET', url: '/api/auditoria' }))).toMatchObject({
+        total: 0,
+      });
+      const ndjson = await api.inject({
+        method: 'POST',
+        url: '/api/eventos',
+        payload: LLEGADA,
+        headers: { 'content-type': 'application/x-ndjson' },
+      });
+      expect(ndjson.statusCode).toBe(415);
+    });
+
+    it('413 sanitizado si un JSONL text/plain supera los 256 KiB, sin ingerir nada', async () => {
+      const { app: api } = await levantar('2026-12-16T07:10');
+      const repeticiones = Math.ceil(BODY_LIMIT_LOTE / LLEGADA.length) + 1;
+      const payload = Array.from({ length: repeticiones }, () => LLEGADA).join('\n');
+      expect(Buffer.byteLength(payload)).toBeGreaterThan(BODY_LIMIT_LOTE);
+
+      const res = await enviarJsonl(api, payload);
+      expect(res.statusCode).toBe(413);
+      expect(json(res)).toEqual({
+        codigo: 'CUERPO_DEMASIADO_GRANDE',
+        mensaje: 'El cuerpo supera el límite permitido',
+      });
+      expect(res.body).not.toContain('stack');
+      expect(json(await api.inject({ method: 'GET', url: '/api/auditoria' }))).toMatchObject({
+        total: 0,
+      });
+    });
+
+    it('OpenAPI (/openapi.json y /docs/json) publica los tres Content-Type del lote', async () => {
+      const { app: api } = await levantar('2026-12-16T07:00');
+      const SpecLoteSchema = z.looseObject({
+        paths: z.looseObject({
+          '/api/eventos/lote': z.looseObject({
+            post: z.looseObject({
+              requestBody: z.looseObject({
+                content: z.record(
+                  z.string(),
+                  z.looseObject({ schema: z.looseObject({ type: z.string().optional() }) }),
+                ),
+              }),
+            }),
+          }),
+        }),
+      });
+      for (const url of ['/openapi.json', '/docs/json']) {
+        const res = await api.inject({ method: 'GET', url });
+        expect(res.statusCode, url).toBe(200);
+        const content = SpecLoteSchema.parse(json(res)).paths['/api/eventos/lote'].post.requestBody
+          .content;
+        expect(Object.keys(content).sort(), url).toEqual([
+          'application/json',
+          'application/x-ndjson',
+          'text/plain',
+        ]);
+        expect(content['text/plain']?.schema, url).toMatchObject({ type: 'string' });
+        expect(content['application/x-ndjson']?.schema, url).toMatchObject({ type: 'string' });
+        expect(content['application/json']?.schema, url).toMatchObject({ type: 'object' });
+      }
+    });
   });
 });

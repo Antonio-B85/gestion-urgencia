@@ -103,7 +103,7 @@ Las rutas están agrupadas en Swagger UI por actor:
 | **Salud**                  | `GET /health`                              | Estado, hora del `Clock`, `clock_mode` y URL del sistema de camas.            |
 |                            | `GET /api/estado`                          | Resumen: cola por categoría, excedidos, `pendiente_de_box`, boxes y alertas.  |
 | **Triage**                 | `POST /api/eventos`                        | Ingesta de un evento: `201` aceptado, `200` duplicado (`CA3`), `422` (`CA4`). |
-|                            | `POST /api/eventos/lote`                   | Ingesta de un lote `{ eventos: [...] }` (desordenado, con repetidos).         |
+|                            | `POST /api/eventos/lote`                   | Lote `{ eventos: [...] }` o JSONL crudo (`text/plain`, `x-ndjson`).           |
 | **Jefe de Turno**          | `GET /api/cola`                            | Quién sigue: `MAIN_QUEUE` en orden `R3` con espera, objetivo, exceso.         |
 |                            | `GET /api/boxes`                           | Inventario de boxes y pacientes en `pendiente_de_box`.                        |
 |                            | `POST /api/boxes/solicitar/:pacienteId`    | Solicita box al sistema de camas (`R5`; contingencia `R6`).                   |
@@ -117,6 +117,11 @@ Las rutas están agrupadas en Swagger UI por actor:
 | **Simulación**             | `POST /api/simulacion/avanzar-tiempo`      | Avanza el `ManualClock` (`{ minutos }` o `{ hasta }`); `409` con reloj real.  |
 
 Además: `GET /openapi.json` (especificación OpenAPI 3.0.3) y `GET /docs` (Swagger UI).
+
+> **Formatos del lote web:** `POST /api/eventos/lote` acepta tanto **JSON** (`application/json`,
+> `{ "eventos": [...] }`) como **JSONL crudo** (`text/plain` o `application/x-ndjson`, un evento
+> JSON por línea). Ambos pasan por la misma validación Zod e ingesta; una línea JSONL mal formada
+> responde `400` con su número de línea y un cuerpo sobre 256 KiB responde `413`.
 
 El plugin del **Auditor** recibe únicamente `AuditorService` (contrato `ReadOnlyAuditLog`) y solo
 registra rutas `GET`: no tiene acceso al logger que escribe ni al repositorio
@@ -218,7 +223,10 @@ CLOCK_MODE=manual CLOCK_INICIO=2026-12-16T06:00 npm run dev -- --clean
 > En PowerShell las variables `$env:` persisten en la sesión de la terminal. Para volver al reloj real:
 > `Remove-Item Env:CLOCK_MODE, Env:CLOCK_INICIO`.
 
-Con el servidor arriba, abrir **Swagger UI** en <http://127.0.0.1:3000/docs>.
+Con el servidor arriba, abrir **Swagger UI** en <http://127.0.0.1:3000/docs>. En
+`POST /api/eventos/lote` se elige el tipo en el selector «Request body»: `application/json` para
+`{ "eventos": [...] }`, o `text/plain` / `application/x-ndjson` para pegar el contenido de
+`input/eventos.jsonl` tal cual, sin convertirlo.
 
 ### CLI de procesamiento por lote
 
@@ -233,6 +241,11 @@ Opciones: `--input <ruta>` (por defecto `input/eventos.jsonl`), `--hasta <instan
 `--data-dir <ruta>`, `--clean`, `--json`. Las rutas se confinan con `resolveWithin` (rechaza _path
 traversal_). Código de salida `0` en éxito, `1` ante argumentos inválidos, rutas inseguras o errores
 de archivo.
+
+> **Formato de entrada del CLI:** `procesar-lote` acepta **exclusivamente archivos `.jsonl`** (un
+> evento JSON por línea, como `input/eventos.jsonl`). **No admite archivos `.json` estándar**
+> (`[...]` o `{ "eventos": [...] }`): cada línea se interpretaría como un evento y se reportaría
+> como inválida. Para enviar JSON estándar, usa la API (`POST /api/eventos/lote`).
 
 ### Pruebas y calidad
 

@@ -39,10 +39,25 @@ export interface DocRuta {
   readonly summary: string;
   readonly description?: string;
   readonly body?: z.ZodType;
+  /** Content-Type de texto adicionales (JSONL crudo) con su ejemplo para Swagger UI. */
+  readonly bodyJsonl?: { readonly tipos: readonly string[]; readonly ejemplo: string };
   readonly querystring?: z.ZodType;
   readonly params?: z.ZodType;
   /** Códigos de respuesta documentados → descripción. */
   readonly respuestas: Readonly<Record<number, string>>;
+}
+
+/** Cuerpo JSON y, si se declara, una entrada `content` por cada Content-Type de texto. */
+function cuerpo(body: z.ZodType, jsonl: DocRuta['bodyJsonl']): JsonSchema {
+  const schema = jsonSchema(body);
+  if (jsonl === undefined) {
+    return schema;
+  }
+  const content: Record<string, JsonSchema> = { 'application/json': { schema } };
+  for (const tipo of jsonl.tipos) {
+    content[tipo] = { schema: { type: 'string', example: jsonl.ejemplo } };
+  }
+  return { content };
 }
 
 /**
@@ -58,7 +73,7 @@ export function docRuta(doc: DocRuta): JsonSchema {
     tags: [doc.tag],
     summary: doc.summary,
     ...(doc.description === undefined ? {} : { description: doc.description }),
-    ...(doc.body === undefined ? {} : { body: jsonSchema(doc.body) }),
+    ...(doc.body === undefined ? {} : { body: cuerpo(doc.body, doc.bodyJsonl) }),
     ...(doc.querystring === undefined ? {} : { querystring: jsonSchema(doc.querystring) }),
     ...(doc.params === undefined ? {} : { params: jsonSchema(doc.params) }),
     response,

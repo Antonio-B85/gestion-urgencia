@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import { docRuta, TAGS } from '../openapi.js';
+import { parsearLoteJsonl, TIPOS_JSONL } from '../jsonl.js';
 import { EventoBodySchema, LoteBodySchema } from '../schemas.js';
 import { parsear } from '../validation.js';
 import type { PuertoAlertas, PuertoIngesta } from './tipos.js';
@@ -11,7 +12,7 @@ export interface RutasEventosOptions {
   readonly alertManager: PuertoAlertas;
 }
 
-export const rutasEventos: FastifyPluginAsync<RutasEventosOptions> = (app, opts) => {
+export const rutasEventos: FastifyPluginAsync<RutasEventosOptions> = async (app, opts) => {
   app.post(
     '/api/eventos',
     {
@@ -60,6 +61,27 @@ export const rutasEventos: FastifyPluginAsync<RutasEventosOptions> = (app, opts)
     },
   );
 
+  // Sub-plugin encapsulado: el parser JSONL solo aplica al lote (el resto sigue con 415).
+  await app.register(rutaLote, opts);
+};
+
+const EJEMPLO_JSONL =
+  '{"event_id":"EV-DEMO-1","paciente_id":"PAC-101","tipo":"llegada","fecha_hora":"2026-12-16T07:00"}\n' +
+  '{"event_id":"EV-DEMO-2","paciente_id":"PAC-101","tipo":"triage","fecha_hora":"2026-12-16T07:05","categoria":3}';
+
+const rutaLote: FastifyPluginAsync<RutasEventosOptions> = (app, opts) => {
+  app.addContentTypeParser(
+    [...TIPOS_JSONL],
+    { parseAs: 'string', bodyLimit: BODY_LIMIT_LOTE },
+    (_request, body, done) => {
+      try {
+        done(null, parsearLoteJsonl(typeof body === 'string' ? body : body.toString('utf8')));
+      } catch (error) {
+        done(error instanceof Error ? error : new Error('JSONL inválido'), undefined);
+      }
+    },
+  );
+
   app.post(
     '/api/eventos/lote',
     {
@@ -69,8 +91,11 @@ export const rutasEventos: FastifyPluginAsync<RutasEventosOptions> = (app, opts)
         summary: 'Ingesta por lote (orden cronológico, idempotencia, escalamientos y R7)',
         description:
           'Admite eventos desordenados, repetidos e inválidos. Límite de cuerpo: 256 KiB ' +
-          '(cabe el input/eventos.jsonl completo).',
+          '(cabe el input/eventos.jsonl completo). Content-Type: application/json con ' +
+          '{ eventos: [...] }, o text/plain / application/x-ndjson pegando el JSONL crudo ' +
+          '(una línea JSON por evento).',
         body: LoteBodySchema,
+        bodyJsonl: { tipos: TIPOS_JSONL, ejemplo: EJEMPLO_JSONL },
         respuestas: { 200: 'Conteo consolidado', 400: 'Lote inválido', 413: 'Lote > 256 KiB' },
       }),
     },
