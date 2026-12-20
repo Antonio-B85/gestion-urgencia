@@ -508,37 +508,51 @@ que nadie tiene dos boxes.
 
 ## 6. Uso de inteligencia artificial en el desarrollo
 
-La IA se usó como herramienta de ingeniería dentro de un proceso controlado por una persona, no como
-generador autónomo.
+La IA se usó como herramienta de ingeniería dentro de un proceso gobernado de principio a fin por
+una persona, articulado en **tres etapas** y con cierre validado fase por fase antes de cada
+entrega en GitHub.
 
-### Diseño y análisis
+### Flujo de trabajo en tres etapas
 
-Se usaron asistentes de IA para refinar la arquitectura modular, modelar la máquina de estados del
-paciente (incluido el estado `pendiente_de_box` exigido por la contingencia) e interpretar las reglas
-`R1`–`R7` y los criterios `CA1`–`CA6` frente a los datos reales. Por ejemplo, el factor `2×` y el
-tope `C2` de `reglas_escalamiento.json` se derivaron contrastando `ejemplos_aceptacion.json`, y los
-casos borde de `eventos.jsonl` (repetidos, desordenados, conflictos de box) se analizaron antes de
-programar.
+1. **Análisis, arquitectura y borrador de planes (Humano + Gemini):** Antes de escribir código se
+   trabajó con **Gemini** para descomponer el problema, auditar los datos de `input/`
+   (`eventos.jsonl` y `ejemplos_aceptacion.json`), externalizar las reglas del negocio en archivos
+   de configuración validados (`reglas_escalamiento.json`, `alertas_saturacion.json`,
+   `sistema_camas.json`, `boxes.json`), diseñar la arquitectura modular y redactar las
+   especificaciones incrementales en `specs/` (`fase-0-setup.md`, `fase-1-domain-audit.md`,
+   `fase-2-ingestion-queue.md`, `fase-3-box-management.md`, `fase-4-bed-allocator.md`,
+   `fase-5-alerting.md`, `fase-6-audit.md` y `fase-7-api-cli.md`) junto con las reglas de
+   arquitectura y seguridad por módulo (`.claude/rules/*.md`).
+2. **Revisión y ajuste manual de especificaciones (Humano):** Cada plan y archivo de reglas
+   generado en la etapa anterior fue auditado a mano antes de aprobarlo, corrigiendo omisiones y
+   ajustando casos borde donde el planteamiento inicial se quedaba corto. Ninguna especificación
+   pasó a desarrollo sin validación previa.
+3. **Implementación incremental fase por fase (Claude Code + Humano + Gemini):** Con los contratos
+   cerrados, se entregó a **Claude Code** una especificación a la vez siguiendo la secuencia de
+   `specs/`, acompañada de las reglas en `CLAUDE.md` y `.claude/rules/*.md`. Antes de modificar
+   archivos, Claude Code debía presentar un plan técnico de implementación que pasaba por una
+   auditoría cruzada entre el humano y **Gemini** hasta recibir aprobación explícita. Recién
+   entonces se escribía el código y las pruebas en TypeScript y Vitest, contrastando también cada
+   entrega y este `README.md` con Gemini para evitar desviaciones respecto a las reglas de negocio.
 
-### Desarrollo guiado por especificaciones
+### Cierre y validación por fase antes de publicar en GitHub
 
-El desarrollo avanzó por fases, cada una con su especificación en `specs/`
-(`fase-0-setup.md` a `fase-7-api-cli.md`), que fija alcance, contratos y criterios de aceptación.
-Las invariantes de cada módulo (seguridad, reloj, idempotencia, solo lectura del Auditor, etc.) se
-escribieron en `.claude/rules/*.md`, y las reglas globales en `CLAUDE.md`. Con ese contexto,
-**Claude Code** generó el código de cada módulo con TypeScript estricto, validación Zod en las
-fronteras y pruebas automatizadas en Vitest. `CLAUDE.md` obliga a presentar primero un plan de
-implementación y a esperar aprobación explícita antes de escribir código.
+Ninguna fase se dio por terminada solo con la salida de la IA. Antes de hacer `commit` y `push`
+de cada etapa:
 
-### Supervisión y verificación humana
-
-- Revisión y aprobación manual del plan de cada fase antes de implementarlo.
-- Auditoría del resultado contra los criterios de aceptación y contra `ejemplos_aceptacion.json`.
-- Ejecución de `typecheck`, `lint`, `format:check`, `build` y `npm test` en cada fase.
-- Pruebas de extremo a extremo con ambos servicios levantados, desde Swagger UI y PowerShell:
-  ingesta, avance de reloj, caída y recuperación del sistema de camas, consultas del Auditor.
-- Validación de casos borde y corrección de discrepancias detectadas entre el plan, la especificación
-  y el comportamiento real.
+- **Compuertas automáticas de calidad y ciberseguridad:** ejecución de `typecheck`, `eslint` (con
+  reglas estrictas de calidad y prohibición de `new Date()`/`Date.now()` en dominio), `prettier`,
+  `build` y suites de Vitest (`CA1`–`CA6`), incluyendo pruebas específicas de seguridad
+  (validación estricta con `z.strictObject`, confinamiento de rutas con `resolveWithin` contra
+  _path traversal_, validación anti-SSRF en el conector de camas, `bodyLimit` acotado,
+  aislamiento de solo lectura del Auditor y errores HTTP sanitizados).
+- **Validación manual progresiva:** en las primeras fases (`fase-0` a `fase-3`), antes de existir
+  la capa HTTP de la API, se probaron los flujos de cada módulo de forma individual; en las fases
+  intermedias (`fase-4` a `fase-6`) se validaron flujos integrados con el simulador de camas,
+  alertas y auditoría; y en `fase-7` se probaron todos los _endpoints_ REST desde Swagger UI
+  (`/docs`) y el CLI.
+- **Ajuste continuo:** corrección de cualquier discrepancia detectada entre las especificaciones
+  iniciales y el comportamiento real del sistema.
 
 ---
 
