@@ -602,29 +602,44 @@ Capturas de la API desplegada y probada desde `/docs`, siguiendo el flujo comple
 
 ### 1. Vista general de la API por roles
 
-![Vista general de Swagger UI agrupada por roles](docs/img/api.jpg)
-_Pantalla principal de Swagger UI (OpenAPI 3.0), con los endpoints organizados por actor operativo (Salud, Triage, Operador / Jefe de Turno, Auditor y Simulación)[cite: 31, 32]._
+![Vista general de Swagger UI — Salud, Triage y Operador / Jefe de Turno](docs/img/api_1.jpg)
+_Encabezado de Swagger UI (OpenAPI 3.0.3) y primeros grupos operativos: Salud, Triage y el inicio de Operador / Jefe de Turno._
+
+![Vista general de Swagger UI — Endpoints de Operador / Jefe de Turno](docs/img/api_2.jpg)
+_Detalle completo de los endpoints del módulo Operador / Jefe de Turno (`R3`, gestión de boxes `R5`/`R6` y alertas `R7`)._
+
+![Vista general de Swagger UI — Auditor (Solo Lectura) y Simulación](docs/img/api_3.jpg)
+_Secciones finales de la API: Auditor (Solo Lectura) con consultas `GET` sobre la bitácora inmutable y Simulación (`ManualClock`)._
 
 ### 2. Ingesta masiva de eventos (`POST /api/eventos/lote`)
 
-![Carga de lote JSONL crudo en Swagger UI](docs/img/api_carga_lote.jpg)
-_Endpoint `POST /api/eventos/lote` recibiendo el contenido crudo de `input/eventos.jsonl` en formato `text/plain`[cite: 34]._
+![Endpoint POST /api/eventos/lote en la sección Triage](docs/img/api_carga_lote_1.jpg)
+_Sección Triage en Swagger UI destacando el endpoint `POST /api/eventos/lote` para procesamiento masivo._
 
-![Respuesta consolidada de la ingesta por lote](docs/img/api_carga_lote_2.jpg)
-_Respuesta `200 OK` del servidor con el resumen consolidado del lote: 298 eventos aceptados, 9 duplicados ignorados por idempotencia (`CA3`), 4 secuencias clínicas inválidas rechazadas (`CA4`) y 1 alerta de saturación emitida (`R7`)[cite: 35]._
+![Carga de lote JSONL crudo en Swagger UI](docs/img/api_carga_lote_2.jpg)
+_Petición en `POST /api/eventos/lote` recibiendo el contenido crudo de `input/eventos.jsonl` en formato `text/plain`._
+
+![Respuesta consolidada de la ingesta por lote](docs/img/api_carga_lote_3.jpg)
+_Respuesta `200 OK` del servidor con el resumen consolidado del lote: 298 eventos aceptados, 9 duplicados ignorados por idempotencia (`CA3`), 4 secuencias clínicas inválidas rechazadas (`CA4`) y 1 alerta de saturación emitida (`R7`)._
 
 ### 3. Consulta de prioridad de cola (`GET /api/cola`)
 
-![Endpoint de consulta de cola en el rol Operador / Jefe de Turno](docs/img/api_cola.jpg)
-_Panel del Operador / Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)[cite: 36]._
+![Endpoint de consulta de cola en el rol Operador / Jefe de Turno](docs/img/api_cola_1.jpg)
+_Panel del Operador / Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)._
 
-![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_2.jpg)
-_Respuesta `200 OK` de `GET /api/cola` con la lista de pacientes ordenada por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento[cite: 37]._
+![Detalle de ejecución de GET /api/cola en Swagger UI](docs/img/api_cola_2.jpg)
+_Vista desplegada de `GET /api/cola` lista para ejecutar la consulta de prioridad clínica sin parámetros adicionales._
 
-### 4. Consulta de bitácora inmutable (`GET /api/auditoria`)
+![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_3.jpg)
+_Respuesta `200 OK` de `GET /api/cola` con los 46 pacientes activos ordenados por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento._
 
-![Endpoints de solo lectura del rol Auditor](docs/img/api_auditoria.jpg)
-_Sección Auditor (Solo Lectura) en Swagger UI, mostrando las rutas `GET` disponibles sobre la bitácora inmutable[cite: 32]._
+### 4. Consulta de Auditoría de bitácora inmutable (`GET /api/auditoria`)
 
-![Registros devueltos por la bitácora de auditoría](docs/img/api_auditoria_2.jpg)
-_Respuesta `200 OK` de `GET /api/auditoria?limit=50` sin filtros adicionales, devolviendo la secuencia cronológica de eventos auditados en `audit.jsonl`[cite: 33]._
+![Endpoints de solo lectura del rol Auditor](docs/img/api_auditoria_1.jpg)
+_Sección Auditor (Solo Lectura) en Swagger UI, mostrando las rutas `GET` disponibles sobre la bitácora inmutable._
+
+![Filtros de consulta de GET /api/auditoria en Swagger UI](docs/img/api_auditoria_2.jpg)
+_Vista desplegada de `GET /api/auditoria` con sus filtros opcionales combinables (`AND`) para auditar eventos, acciones o pacientes._
+
+![Registros devueltos por la bitácora de auditoría](docs/img/api_auditoria_3.jpg)
+_Respuesta `200 OK` de `GET /api/auditoria?limit=50` sin filtros adicionales, devolviendo la secuencia cronológica de eventos auditados en `audit.jsonl`._
