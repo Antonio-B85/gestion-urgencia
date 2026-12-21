@@ -99,23 +99,23 @@ flowchart LR
 
 Las rutas están agrupadas en Swagger UI por actor[cite: 38]:
 
-| Rol (tag Swagger)          | Método y ruta                              | Descripción                                                                                                          |
-| -------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| **Salud**                  | `GET /health`                              | Estado, hora del `Clock`, `clock_mode` y URL del sistema de camas[cite: 38].                                         |
-|                            | `GET /api/estado`                          | Resumen: cola por categoría, excedidos, `pendiente_de_box`, boxes y alertas[cite: 38].                               |
-| **Triage**                 | `POST /api/eventos`                        | Ingesta de un evento: `201` aceptado, `200` duplicado (`CA3`), `422` (`CA4`)[cite: 38].                              |
-|                            | `POST /api/eventos/lote`                   | Lote JSON (`application/json`, `{ eventos: [...] }`) o JSONL crudo (`text/plain`, `application/x-ndjson`)[cite: 38]. |
-| **Jefe de Turno**          | `GET /api/cola`                            | Quién sigue: `MAIN_QUEUE` en orden `R3` con espera, objetivo, exceso[cite: 38].                                      |
-|                            | `GET /api/boxes`                           | Inventario de boxes y pacientes en `pendiente_de_box`[cite: 38].                                                     |
-|                            | `POST /api/boxes/solicitar/:pacienteId`    | Solicita box al sistema de camas (`R5`; contingencia `R6`)[cite: 38].                                                |
-|                            | `POST /api/boxes/reprocesar-pendientes`    | Reprocesa los `pendiente_de_box` en orden `R3` con su clave original[cite: 38].                                      |
-|                            | `GET /api/alertas?canal=R7\|R6`            | Alertas de saturación `R7` y operativas `R6`, en canales separados[cite: 38].                                        |
-|                            | `PATCH /api/alertas/config`                | Habilita/deshabilita categorías para `R7` en caliente[cite: 38].                                                     |
-| **Auditor (solo lectura)** | `GET /api/auditoria`                       | Lista la bitácora completa; admite filtros de manera opcional combinados (AND) y paginación[cite: 38].               |
-|                            | `GET /api/auditoria/pacientes/:pacienteId` | Línea de tiempo inmutable de un paciente[cite: 38].                                                                  |
-|                            | `GET /api/auditoria/eventos/:eventId`      | Registros de un `event_id` (original, duplicados, rechazos)[cite: 38].                                               |
-|                            | `GET /api/auditoria/metricas`              | Conteos por acción, escalamientos, camas/`R6` e ingesta[cite: 38].                                                   |
-| **Simulación**             | `POST /api/simulacion/avanzar-tiempo`      | Avanza el `ManualClock` (`{ minutos }` o `{ hasta }`); `409` con reloj real[cite: 38].                               |
+| Rol (tag Swagger)            | Método y ruta                              | Descripción                                                                                                          |
+| ---------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| **Salud**                    | `GET /health`                              | Estado, hora del `Clock`, `clock_mode` y URL del sistema de camas[cite: 38].                                         |
+|                              | `GET /api/estado`                          | Resumen: cola por categoría, excedidos, `pendiente_de_box`, boxes y alertas[cite: 38].                               |
+| **Triage**                   | `POST /api/eventos`                        | Ingesta de un evento: `201` aceptado, `200` duplicado (`CA3`), `422` (`CA4`)[cite: 38].                              |
+|                              | `POST /api/eventos/lote`                   | Lote JSON (`application/json`, `{ eventos: [...] }`) o JSONL crudo (`text/plain`, `application/x-ndjson`)[cite: 38]. |
+| **Operador / Jefe de Turno** | `GET /api/cola`                            | Quién sigue: `MAIN_QUEUE` en orden `R3` con espera, objetivo, exceso[cite: 38].                                      |
+|                              | `GET /api/boxes`                           | Inventario de boxes y pacientes en `pendiente_de_box`[cite: 38].                                                     |
+|                              | `POST /api/boxes/solicitar/:pacienteId`    | Solicita box al sistema de camas (`R5`; contingencia `R6`)[cite: 38].                                                |
+|                              | `POST /api/boxes/reprocesar-pendientes`    | Reprocesa los `pendiente_de_box` en orden `R3` con su clave original[cite: 38].                                      |
+|                              | `GET /api/alertas?canal=R7\|R6`            | Alertas de saturación `R7` y operativas `R6`, en canales separados[cite: 38].                                        |
+|                              | `PATCH /api/alertas/config`                | Habilita/deshabilita categorías para `R7` en caliente[cite: 38].                                                     |
+| **Auditor (solo lectura)**   | `GET /api/auditoria`                       | Lista la bitácora completa; admite filtros de manera opcional combinados (AND) y paginación[cite: 38].               |
+|                              | `GET /api/auditoria/pacientes/:pacienteId` | Línea de tiempo inmutable de un paciente[cite: 38].                                                                  |
+|                              | `GET /api/auditoria/eventos/:eventId`      | Registros de un `event_id` (original, duplicados, rechazos)[cite: 38].                                               |
+|                              | `GET /api/auditoria/metricas`              | Conteos por acción, escalamientos, camas/`R6` e ingesta[cite: 38].                                                   |
+| **Simulación**               | `POST /api/simulacion/avanzar-tiempo`      | Avanza el `ManualClock` (`{ minutos }` o `{ hasta }`); `409` con reloj real[cite: 38].                               |
 
 Además: `GET /openapi.json` (especificación OpenAPI 3.0.3) y `GET /docs` (Swagger UI)[cite: 38].
 
@@ -603,7 +603,7 @@ Capturas de la API desplegada y probada desde `/docs`, siguiendo el flujo comple
 ### 1. Vista general de la API por roles
 
 ![Vista general de Swagger UI agrupada por roles](docs/img/api.jpg)
-_Pantalla principal de Swagger UI (OpenAPI 3.0), con los endpoints organizados por actor operativo (Salud, Triage, Jefe de Turno, Auditor y Simulación)[cite: 31, 32]._
+_Pantalla principal de Swagger UI (OpenAPI 3.0), con los endpoints organizados por actor operativo (Salud, Triage, Operador / Jefe de Turno, Auditor y Simulación)[cite: 31, 32]._
 
 ### 2. Ingesta masiva de eventos (`POST /api/eventos/lote`)
 
@@ -615,8 +615,8 @@ _Respuesta `200 OK` del servidor con el resumen consolidado del lote: 298 evento
 
 ### 3. Consulta de prioridad de cola (`GET /api/cola`)
 
-![Endpoint de consulta de cola en el rol Jefe de Turno](docs/img/api_cola.jpg)
-_Panel del Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)[cite: 36]._
+![Endpoint de consulta de cola en el rol Operador / Jefe de Turno](docs/img/api_cola.jpg)
+_Panel del Operador / Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)[cite: 36]._
 
 ![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_2.jpg)
 _Respuesta `200 OK` de `GET /api/cola` con la lista de pacientes ordenada por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento[cite: 37]._

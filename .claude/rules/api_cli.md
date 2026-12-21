@@ -40,6 +40,6 @@ paths:
 9. **Arranque limpio (`--clean` / `CLEAN_START=true`):** Mueve `state.snapshot.json` y `audit.jsonl` a `data/archivo/<ISO>/` con `fs.rename`. **Nunca** trunca ni borra la bitácora (`.claude/rules/audit.md`).
 10. **OpenAPI:**
     - `GET /openapi.json` y `GET /docs` (Swagger UI).
-    - Tags por actor: `Salud`, `Triage`, `Jefe de Turno`, `Auditor (Solo Lectura)`, `Simulación`.
+    - Tags por actor: `Salud`, `Triage`, `Operador / Jefe de Turno`, `Auditor (Solo Lectura)`, `Simulación`.
     - Los ejemplos usan datos reales del dataset (`PAC-101`, `C3`, `2026-12-16T07:00:00Z`).
 11. **Sin `CLAUDE.md` en `src/`:** Las invariantes del módulo se documentan solo en este archivo.

@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const TAGS = {
   salud: 'Salud',
   triage: 'Triage',
-  jefeTurno: 'Jefe de Turno',
+  jefeTurno: 'Operador / Jefe de Turno',
   auditor: 'Auditor (Solo Lectura)',
   simulacion: 'Simulación',
 } as const;
