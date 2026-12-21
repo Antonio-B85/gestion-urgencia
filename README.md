@@ -457,6 +457,8 @@ la primera nueva falla para no alterar el orden.
 - **Archivado al reiniciar con `--clean`:** `data/state.snapshot.json` y `data/audit.jsonl` se
   **mueven** (`fs.rename`) a `data/archivo/<ISO>/`. Nunca se truncan ni se borran.
 
+![Esquema del módulo de auditoría inmutable](docs/img/diagrama_modulo_auditoria.jpg)
+
 ### Determinismo, seguridad y calidad
 
 - **Reloj inyectable:** la lógica de negocio usa siempre `Clock` (`SystemClock` o `ManualClock`);
@@ -469,6 +471,8 @@ la primera nueva falla para no alterar el orden.
 - **TypeScript estricto** (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), sin
   `any` ni `@ts-ignore`; dependencias mínimas (`fastify`, `@fastify/swagger`,
   `@fastify/swagger-ui`, `zod`).
+
+![Funcionamiento del modo simulación con ManualClock](docs/img/diagrama_modulo_simulacion.jpg)
 
 ---
 
@@ -575,6 +579,7 @@ de cada etapa:
 gestion-urgencia/
 ├── input/            # Datos y configuración (ficticios); ver sección 2
 ├── data/             # audit.jsonl, state.snapshot.json y archivo/<ISO>/ (generado)
+├── docs/img/         # Diagramas explicativos (auditoría y modo simulación)
 ├── specs/            # Especificaciones por fase (fase-0 … fase-7)
 ├── .claude/rules/    # Reglas de arquitectura y seguridad por módulo
 ├── src/
