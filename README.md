@@ -292,12 +292,12 @@ stateDiagram-v2
     de_alta --> [*]
 ```
 
-| Estado             | Significado                                                                                        | Entra por                                                   | Sale por                                                     |
-| ------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
-| `en_espera`        | En `MAIN_QUEUE`. Tras el triage tiene categoría y corre su espera.                                 | `llegada`; `triage` mantiene el estado y fija la categoría. | `inicio_atencion` o solicitud de box.                        |
-| `pendiente_de_box` | Box en trámite ante el sistema de camas. **Sigue en `MAIN_QUEUE`** con su posición `R3`.           | `POST /api/boxes/solicitar/:pacienteId`.                    | Confirmación del sistema de camas (directa o por reproceso). |
-| `en_atencion`      | Atendido en un box (ocupado en el inventario).                                                     | `inicio_atencion` o confirmación de camas.                  | `alta` u `hospitalizacion` (libera el box).                  |
-| `de_alta`          | Terminal. Registra `tipo_egreso` (`alta` / `hospitalizacion`).                                     | Egreso.                                                     | — (todo evento posterior se rechaza).                        |
+| Estado             | Significado                                                                              | Entra por                                                   | Sale por                                                     |
+| ------------------ | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------ |
+| `en_espera`        | En `MAIN_QUEUE`. Tras el triage tiene categoría y corre su espera.                       | `llegada`; `triage` mantiene el estado y fija la categoría. | `inicio_atencion` o solicitud de box.                        |
+| `pendiente_de_box` | Box en trámite ante el sistema de camas. **Sigue en `MAIN_QUEUE`** con su posición `R3`. | `POST /api/boxes/solicitar/:pacienteId`.                    | Confirmación del sistema de camas (directa o por reproceso). |
+| `en_atencion`      | Atendido en un box (ocupado en el inventario).                                           | `inicio_atencion` o confirmación de camas.                  | `alta` u `hospitalizacion` (libera el box).                  |
+| `de_alta`          | Terminal. Registra `tipo_egreso` (`alta` / `hospitalizacion`).                           | Egreso.                                                     | — (todo evento posterior se rechaza).                        |
 
 ### Validación de secuencia (`CA4`)
 
@@ -495,13 +495,13 @@ Respuesta `200`:
 { "paciente_id": "PAC-201", "box": "BOX-3" }
 ```
 
-| Código | Caso                                                                        |
-| ------ | --------------------------------------------------------------------------- |
-| `200`  | Box asignado, o el mismo box si la clave ya era de ese paciente.            |
-| `400`  | Cuerpo inválido (`SOLICITUD_INVALIDA`).                                     |
-| `409`  | `CLAVE_EN_CONFLICTO` (clave usada por otro paciente) o `SIN_BOX_LIBRE`.     |
-| `413`  | Cuerpo mayor a `body_limit_bytes` (16384).                                  |
-| `503`  | Falla simulada (`NO_DISPONIBLE`).                                           |
+| Código | Caso                                                                    |
+| ------ | ----------------------------------------------------------------------- |
+| `200`  | Box asignado, o el mismo box si la clave ya era de ese paciente.        |
+| `400`  | Cuerpo inválido (`SOLICITUD_INVALIDA`).                                 |
+| `409`  | `CLAVE_EN_CONFLICTO` (clave usada por otro paciente) o `SIN_BOX_LIBRE`. |
+| `413`  | Cuerpo mayor a `body_limit_bytes` (16384).                              |
+| `503`  | Falla simulada (`NO_DISPONIBLE`).                                       |
 
 Una clave ya vista responde de inmediato con su box, sin consumir latencia ni fallas.
 
