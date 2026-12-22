@@ -110,7 +110,7 @@ flowchart LR
 **Prerrequisitos:** **Node.js `>= 22.12`** y **npm** (incluido con Node.js).
 
 ```bash
-git clone [https://github.com/Antonio-B85/gestion-urgencia.git](https://github.com/Antonio-B85/gestion-urgencia.git)
+git clone https://github.com/Antonio-B85/gestion-urgencia.git
 cd gestion-urgencia
 npm install
 ```
@@ -161,7 +161,7 @@ CLOCK_MODE=manual CLOCK_INICIO=2026-12-16T06:00 npm run dev -- --clean
 **Verificación rápida:** comprueba que la API responde `200 OK` y abre la documentación interactiva en <http://127.0.0.1:3000/docs>:
 
 ```bash
-curl [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health)
+curl http://127.0.0.1:3000/health
 ```
 
 En `POST /api/eventos/lote` dentro de Swagger UI, elige el tipo en el selector «Request body»:
