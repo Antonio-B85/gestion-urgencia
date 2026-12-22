@@ -15,6 +15,7 @@ ocurrido.
 El sistema no tiene interfaz gráfica: se opera mediante una **API REST** documentada con
 **Swagger/OpenAPI** (útil también para Postman) y un **CLI** de procesamiento por lote.
 
+> [!NOTE]
 > Todos los datos de `input/` son **100 % ficticios** (códigos `PAC-###` y `EV-####` inventados).
 
 ---
@@ -109,6 +110,8 @@ flowchart LR
 **Prerrequisitos:** **Node.js `>= 22.12`** y **npm** (incluido con Node.js).
 
 ```bash
+git clone [https://github.com/Antonio-B85/gestion-urgencia.git](https://github.com/Antonio-B85/gestion-urgencia.git)
+cd gestion-urgencia
 npm install
 ```
 
@@ -151,13 +154,19 @@ Bash:
 CLOCK_MODE=manual CLOCK_INICIO=2026-12-16T06:00 npm run dev -- --clean
 ```
 
-> En PowerShell las variables `$env:` persisten en la sesión de la terminal. Para volver al reloj real:
-> `Remove-Item Env:CLOCK_MODE, Env:CLOCK_INICIO`.
+> [!TIP]
+> En PowerShell las variables `$env:` persisten en la sesión de la terminal. Para volver al reloj real ejecuta:
+> `Remove-Item Env:CLOCK_MODE, Env:CLOCK_INICIO`
 
-Con el servidor arriba, abrir **Swagger UI** en <http://127.0.0.1:3000/docs>. En
-`POST /api/eventos/lote` se elige el tipo en el selector «Request body»: `application/json` para
-`{ "eventos": [...] }`, o `text/plain` / `application/x-ndjson` para pegar el contenido de
-`input/eventos.jsonl` tal cual, sin convertirlo.
+**Verificación rápida:** comprueba que la API responde `200 OK` y abre la documentación interactiva en <http://127.0.0.1:3000/docs>:
+
+```bash
+curl [http://127.0.0.1:3000/health](http://127.0.0.1:3000/health)
+```
+
+En `POST /api/eventos/lote` dentro de Swagger UI, elige el tipo en el selector «Request body»:
+`application/json` para `{ "eventos": [...] }`, o `text/plain` / `application/x-ndjson` para pegar el
+contenido de `input/eventos.jsonl` tal cual, sin convertirlo.
 
 ### CLI de procesamiento por lote y pruebas
 
@@ -224,6 +233,7 @@ Opciones de `procesar-lote`: `--input <ruta>` (por defecto `input/eventos.jsonl`
 traversal_). Código de salida `0` en éxito, `1` ante argumentos inválidos, rutas inseguras o errores
 de archivo.
 
+> [!IMPORTANT]
 > **Formato de entrada del CLI:** `procesar-lote` acepta **exclusivamente archivos `.jsonl`** (un
 > evento JSON por línea, como `input/eventos.jsonl`). **No admite archivos `.json` estándar**
 > (`[...]` o `{ "eventos": [...] }`): cada línea se interpretaría como un evento y se reportaría
@@ -274,6 +284,7 @@ Las rutas están agrupadas en Swagger UI por actor:
 
 Además: `GET /openapi.json` (especificación OpenAPI 3.0.3) y `GET /docs` (Swagger UI).
 
+> [!NOTE]
 > **Formatos del lote web:** `POST /api/eventos/lote` acepta tanto **JSON** (`application/json`,
 > `{ "eventos": [...] }`) como **JSONL crudo** (`text/plain` o `application/x-ndjson`, un evento
 > JSON por línea). Ambos pasan por la misma validación Zod e ingesta; una línea JSONL mal formada
@@ -304,7 +315,7 @@ _Respuesta `200 OK` de `GET /api/auditoria?limit=50` devolviendo la secuencia cr
 ¿Quieres revisar todas las pantallas del flujo completo de prueba en Swagger UI?
 
 <details>
-<summary>📸 <b>Ver recorrido completo paso a paso en Swagger UI (12 capturas)</b> <i>(desplegar)</i></summary>
+<summary>📸 <b>Ver flujo completo paso a paso en Swagger UI (12 capturas en secuencia)</b> <i>(desplegar)</i></summary>
 
 #### 1. Vista general de la API por roles
 
@@ -463,6 +474,7 @@ máquina de estados impide atender dos veces (`ATENCION_DUPLICADA`) o asignar lo
 está en trámite remoto (`BOX_EN_TRAMITE`); y el sistema de camas es idempotente por clave
 (`CAMA-<pacienteId>`).
 
+> [!NOTE]
 > `BoxManager.despacharSiguiente()` (primer paciente `en_espera` según `R3` → primer box libre)
 > existe y está probado en `tests/unit/box_manager/`, pero hoy **no está expuesto** en la API ni
 > conectado a la ingesta. Es el punto de extensión natural para un despacho automático.
@@ -535,4 +547,158 @@ la primera nueva falla para no alterar el orden.
 
 - **Append-only:** la única escritura es `FileAuditLogger.append` (`fs.appendFile` con `flag: 'a'`,
   una línea JSON por registro, serializada). No existen operaciones de edición ni de borrado.
-- **Esquema validado con Zod al escribir y al leer
+- **Esquema validado con Zod al escribir y al leer:**
+  `{ timestamp, operator_id, event_id, queue, action, details: { box?, assigned?, presencenot?, new_state?, notes? } }`.
+- **Acciones registradas:** `EVENTO_ACEPTADO`, `EVENTO_DUPLICADO`, `EVENTO_RECHAZADO`, `ESCALAMIENTO`,
+  `BOX_SOLICITADO`, `BOX_ASIGNADO`, `BOX_CONFLICTO`, `BOX_FALLIDO` (con métricas de intentos y
+  contingencia `R6`), `BOX_RECHAZADO`, `BOX_LIBERADO` y `ALERTA_SATURACION`.
+- **Lectura tolerante** para el Auditor: las líneas corruptas se omiten y se informan en
+  `lineas_corruptas`, sin interrumpir la consulta.
+- **Archivado al reiniciar con `--clean`:** `data/state.snapshot.json` y `data/audit.jsonl` se
+  **mueven** (`fs.rename`) a `data/archivo/<ISO>/`. Nunca se truncan ni se borran.
+
+![Esquema del módulo de auditoría inmutable](docs/img/diagrama_modulo_auditoria.jpg)
+
+### Determinismo, seguridad y calidad
+
+- **Reloj inyectable:** la lógica de negocio usa siempre `Clock` (`SystemClock` o `ManualClock`);
+  `new Date()` y `Date.now()` están prohibidos en ella y ESLint lo verifica.
+- **Validación en fronteras con Zod:** archivos de `input/`, `body`/`query`/`params` HTTP
+  (`z.strictObject`: propiedades desconocidas → `400`) y respuestas del sistema de camas.
+- **Límites de cuerpo:** 16 KiB para comandos y 256 KiB para lotes de eventos (`BODY_LIMIT_LOTE`).
+- **Rutas confinadas** con `resolveWithin` (`path.resolve`) contra _path traversal_.
+- **Persistencia atómica:** el snapshot se escribe en un archivo temporal y luego se renombra.
+- **TypeScript estricto** (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), sin
+  `any` ni `@ts-ignore`; dependencias mínimas (`fastify`, `@fastify/swagger`,
+  `@fastify/swagger-ui`, `zod`).
+
+![Funcionamiento del modo simulación con ManualClock](docs/img/diagrama_modulo_simulacion.jpg)
+
+</details>
+
+---
+
+<details>
+<summary>🛏️ <b>Ver contrato del simulador de camas (<code>src/bed_simulator/</code>)</b> <i>(desplegar)</i></summary>
+
+Servicio HTTP independiente (Fastify, `127.0.0.1:3001` por defecto) que cumple el contrato de
+`input/sistema_camas_simulado.md`.
+
+### `POST /asignar`
+
+```json
+{ "paciente_id": "PAC-201", "clave": "CAMA-PAC-201" }
+```
+
+Respuesta `200`:
+
+```json
+{ "paciente_id": "PAC-201", "box": "BOX-3" }
+```
+
+| Código | Caso                                                                    |
+| ------ | ----------------------------------------------------------------------- |
+| `200`  | Box asignado, o el mismo box si la clave ya era de ese paciente.        |
+| `400`  | Cuerpo inválido (`SOLICITUD_INVALIDA`).                                 |
+| `409`  | `CLAVE_EN_CONFLICTO` (clave usada por otro paciente) o `SIN_BOX_LIBRE`. |
+| `413`  | Cuerpo mayor a `body_limit_bytes` (16384).                              |
+| `503`  | Falla simulada (`NO_DISPONIBLE`).                                       |
+
+Una clave ya vista responde de inmediato con su box, sin consumir latencia ni fallas.
+
+### `GET /estado`
+
+Devuelve `asignaciones`, `boxes_libres`, `total_solicitudes` y `total_fallos`. Sirve para comprobar
+que nadie tiene dos boxes.
+
+### Comportamiento simulado
+
+- **Latencia:** entre `0` y `6000 ms` por solicitud nueva (`latencia_min_ms` / `latencia_max_ms`).
+  Con latencias sobre 3 s, el conector agota su timeout.
+- **Fallas deterministas:** en cada ventana de **5** solicitudes, exactamente **una** falla con
+  `HTTP 503` (`fallos.uno_de_cada: 5`). La posición de la falla dentro de la ventana y las latencias
+  las elige el PRNG **`mulberry32`**, sembrado con `BED_SIM_SEED`: la misma semilla reproduce la misma
+  secuencia.
+- **Modo rápido:** `BED_SIM_FAST=1` divide las latencias por `factor_modo_rapido` (10).
+- **Controles para pruebas** (solo programáticos, no expuestos por HTTP): `forzarFallas(n)`,
+  `forzarLatencia(ms, n)`, `forzarSecuencia(pasos)`, `forzarCaida(activa)` y `restablecer()`, usados
+  para escenificar `CA5` y `CA6` de forma determinista.
+
+</details>
+
+---
+
+<details>
+<summary>🤖 <b>Ver uso de inteligencia artificial en el desarrollo y compuertas de calidad</b> <i>(desplegar)</i></summary>
+
+La IA se usó como herramienta de ingeniería dentro de un proceso gobernado de principio a fin por
+una persona, articulado en **tres etapas** y con cierre validado fase por fase antes de cada
+entrega en GitHub.
+
+### Flujo de trabajo en tres etapas
+
+1. **Análisis, arquitectura y borrador de planes (Humano + Gemini):** Antes de escribir código se
+   trabajó con **Gemini** para descomponer el problema, auditar los datos de `input/`
+   (`eventos.jsonl` y `ejemplos_aceptacion.json`), externalizar las reglas del negocio en archivos
+   de configuración validados (`reglas_escalamiento.json`, `alertas_saturacion.json`,
+   `sistema_camas.json`, `boxes.json`), diseñar la arquitectura modular y redactar las
+   especificaciones incrementales en `specs/` (`fase-0-setup.md`, `fase-1-domain-audit.md`,
+   `fase-2-ingestion-queue.md`, `fase-3-box-management.md`, `fase-4-bed-allocator.md`,
+   `fase-5-alerting.md`, `fase-6-audit.md` y `fase-7-api-cli.md`) junto con las reglas de
+   arquitectura y seguridad por módulo (`.claude/rules/*.md`).
+2. **Revisión y ajuste manual de especificaciones (Humano):** Cada plan y archivo de reglas
+   generado en la etapa anterior fue auditado a mano antes de aprobarlo, corrigiendo omisiones y
+   ajustando casos borde donde el planteamiento inicial se quedaba corto. Ninguna especificación
+   pasó a desarrollo sin validación previa.
+3. **Implementación incremental fase por fase (Claude Code + Humano + Gemini):** Con los contratos
+   cerrados, se entregó a **Claude Code** una especificación a la vez siguiendo la secuencia de
+   `specs/`, acompañada de las reglas en `CLAUDE.md` y `.claude/rules/*.md`. Antes de modificar
+   archivos, Claude Code debía presentar un plan técnico de implementación que pasaba por una
+   auditoría cruzada entre el humano y **Gemini** hasta recibir aprobación explícita. Recién
+   entonces se escribía el código y las pruebas en TypeScript y Vitest, contrastando también cada
+   entrega y este `README.md` con Gemini para evitar desviaciones respecto a las reglas de negocio.
+
+### Cierre y validación por fase antes de publicar en GitHub
+
+Ninguna fase se dio por terminada solo con la salida de la IA. Antes de hacer `commit` y `push`
+de cada etapa:
+
+- **Compuertas automáticas de calidad y ciberseguridad:** ejecución de `typecheck`, `eslint` (con
+  reglas estrictas de calidad y prohibición de `new Date()`/`Date.now()` en dominio), `prettier`,
+  `build` y suites de Vitest (`CA1`–`CA6`), incluyendo pruebas específicas de seguridad
+  (validación estricta con `z.strictObject`, confinamiento de rutas con `resolveWithin` contra
+  _path traversal_, validación anti-SSRF en el conector de camas, `bodyLimit` acotado,
+  aislamiento de solo lectura del Auditor y errores HTTP sanitizados).
+- **Validación manual progresiva:** en las primeras fases (`fase-0` a `fase-3`), antes de existir
+  la capa HTTP de la API, se probaron los flujos de cada módulo de forma individual; en las fases
+  intermedias (`fase-4` a `fase-6`) se validaron flujos integrados con el simulador de camas,
+  alertas y auditoría; y en `fase-7` se probaron todos los _endpoints_ REST desde Swagger UI
+  (`/docs`) y el CLI.
+- **Ajuste continuo:** corrección de cualquier discrepancia detectada entre las especificaciones
+  iniciales y el comportamiento real del sistema.
+
+</details>
+
+---
+
+## Estructura del repositorio
+
+```text
+gestion-urgencia/
+├── input/            # Datos y configuración (ficticios)
+├── data/             # audit.jsonl, state.snapshot.json y archivo/<ISO>/ (generado)
+├── docs/
+│   ├── img/          # Diagramas técnicos y capturas de Swagger UI
+│   └── presentacion/ # Láminas resumen de flujo operativo y arquitectura
+├── specs/            # Especificaciones por fase (fase-0 … fase-7)
+├── .claude/rules/    # Reglas de arquitectura y seguridad por módulo
+├── src/
+│   ├── domain/       ├── ingestion/     ├── queue_engine/   ├── box_manager/
+│   ├── bed_allocator/├── alerting/      ├── audit/          ├── storage/
+│   ├── api_cli/      └── bed_simulator/
+├── tests/
+│   ├── unit/         # Pruebas por módulo
+│   └── integration/  # Replay del día, API REST, reinicio, CLI y ciclo de camas
+├── CLAUDE.md         # Reglas globales del proyecto
+└── package.json
+```
