@@ -1,5 +1,11 @@
 # Gestión de Urgencias — «Quién sigue y a quién se le pasó el tiempo»
 
+![Node.js >= 22.12](https://img.shields.io/badge/Node.js-%3E%3D22.12-339933?logo=node.js&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white)
+![Fastify](https://img.shields.io/badge/Fastify-API_REST-000000?logo=fastify&logoColor=white)
+![OpenAPI 3.0.3](https://img.shields.io/badge/OpenAPI-3.0.3_%7C_Swagger_UI-85EA2D?logo=swagger&logoColor=black)
+![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?logo=vitest&logoColor=white)
+
 Backend en **Node.js + TypeScript** para el **Desafío 5** (_Urgencia: quién sigue y a quién se le pasó
 el tiempo_). Ordena la cola de un servicio de urgencia según la categoría de triage, detecta a los
 pacientes que superaron su tiempo objetivo, los escala automáticamente, gestiona los boxes a través de
@@ -13,23 +19,25 @@ El sistema no tiene interfaz gráfica: se opera mediante una **API REST** docume
 
 ---
 
-## Índice
+## Resumen visual de la solución
 
-1. [Descripción del proyecto y arquitectura general](#1-descripción-del-proyecto-y-arquitectura-general)
-2. [Requisitos, instalación y ejecución](#2-requisitos-instalación-y-ejecución)
-3. [Modelo de estados del paciente](#3-modelo-de-estados-del-paciente)
-4. [Decisiones técnicas y reglas de negocio](#4-decisiones-técnicas-y-reglas-de-negocio)
-5. [Contrato del simulador de camas](#5-contrato-del-simulador-de-camas-srcbed_simulator)
-6. [Uso de inteligencia artificial en el desarrollo](#6-uso-de-inteligencia-artificial-en-el-desarrollo)
-7. [Estructura del repositorio](#7-estructura-del-repositorio)
-8. [Vista previa del sistema (Swagger UI)](#8-vista-previa-del-sistema-swagger-ui)
-9. [Resumen visual de la solución](#9-resumen-visual-de-la-solución)
+Láminas ejecutivas que sintetizan el funcionamiento clínico, la resiliencia operativa y la arquitectura interna del sistema:
+
+### Flujo clínico y control de tiempos (`R2`, `R3`, `R4`, `R7`)
+
+![Cómo protegemos al paciente: Prioridad y Control de Tiempos](docs/presentacion/1-flujo-clinico-y-tiempos.png)
+
+### Continuidad operativa ante fallos de camas (`R5`, `R6`)
+
+![Continuidad Operativa: ¿Qué pasa si falla el Sistema de Camas?](docs/presentacion/2-continuidad-operativa-camas.png)
+
+### Anatomía del motor central, roles y auditoría
+
+![Anatomía del Sistema: Motor Central, Roles y Auditoría](docs/presentacion/3-arquitectura-motor-y-modulos.png)
 
 ---
 
-## 1. Descripción del proyecto y arquitectura general
-
-### El problema
+## El problema y arquitectura del sistema
 
 En una urgencia llegan pacientes de forma continua. Cada uno recibe en el triage una categoría de
 `C1` (más urgente) a `C5` (menos urgente), y cada categoría tiene un **tiempo objetivo** máximo de
@@ -42,8 +50,6 @@ espera hasta el inicio de la atención. El sistema debe responder en todo moment
 Además debe tolerar eventos repetidos y desordenados, rechazar secuencias clínicas imposibles, pedir
 boxes a un sistema de camas que tarda y falla, avisar al Jefe de Turno cuando una categoría se satura
 y dejar todo registrado para auditoría.
-
-### Arquitectura
 
 La lógica de negocio está separada en módulos con una responsabilidad cada uno. La API no contiene
 reglas de negocio: valida con Zod, delega en los servicios y traduce errores tipados a códigos HTTP.
@@ -96,55 +102,81 @@ flowchart LR
 | `src/api_cli/`       | Fastify, Swagger UI, mapeo de errores y CLI.                                                           |
 | `src/bed_simulator/` | Servicio independiente que simula el sistema de camas (`R5`).                                          |
 
-### Separación por rol en la API (`/docs`)
-
-Las rutas están agrupadas en Swagger UI por actor:
-
-| Rol (tag Swagger)            | Método y ruta                              | Descripción                                                                                                |
-| ---------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| **Salud**                    | `GET /health`                              | Estado, hora del `Clock`, `clock_mode` y URL del sistema de camas.                                         |
-|                              | `GET /api/estado`                          | Resumen: cola por categoría, excedidos, `pendiente_de_box`, boxes y alertas.                               |
-| **Triage**                   | `POST /api/eventos`                        | Ingesta de un evento: `201` aceptado, `200` duplicado (`CA3`), `422` (`CA4`).                              |
-|                              | `POST /api/eventos/lote`                   | Lote JSON (`application/json`, `{ eventos: [...] }`) o JSONL crudo (`text/plain`, `application/x-ndjson`). |
-| **Operador / Jefe de Turno** | `GET /api/cola`                            | Quién sigue: `MAIN_QUEUE` en orden `R3` con espera, objetivo, exceso.                                      |
-|                              | `GET /api/boxes`                           | Inventario de boxes y pacientes en `pendiente_de_box`.                                                     |
-|                              | `POST /api/boxes/solicitar/:pacienteId`    | Solicita box al sistema de camas (`R5`; contingencia `R6`).                                                |
-|                              | `POST /api/boxes/reprocesar-pendientes`    | Reprocesa los `pendiente_de_box` en orden `R3` con su clave original.                                      |
-|                              | `GET /api/alertas?canal=R7\|R6`            | Alertas de saturación `R7` y operativas `R6`, en canales separados.                                        |
-|                              | `PATCH /api/alertas/config`                | Habilita/deshabilita categorías para `R7` en caliente.                                                     |
-| **Auditor (solo lectura)**   | `GET /api/auditoria`                       | Lista la bitácora completa; admite filtros de manera opcional combinados (AND) y paginación.               |
-|                              | `GET /api/auditoria/pacientes/:pacienteId` | Línea de tiempo inmutable de un paciente.                                                                  |
-|                              | `GET /api/auditoria/eventos/:eventId`      | Registros de un `event_id` (original, duplicados, rechazos).                                               |
-|                              | `GET /api/auditoria/metricas`              | Conteos por acción, escalamientos, camas/`R6` e ingesta.                                                   |
-| **Simulación**               | `POST /api/simulacion/avanzar-tiempo`      | Avanza el `ManualClock` (`{ minutos }` o `{ hasta }`); `409` con reloj real.                               |
-
-Además: `GET /openapi.json` (especificación OpenAPI 3.0.3) y `GET /docs` (Swagger UI).
-
-> **Formatos del lote web:** `POST /api/eventos/lote` acepta tanto **JSON** (`application/json`,
-> `{ "eventos": [...] }`) como **JSONL crudo** (`text/plain` o `application/x-ndjson`, un evento
-> JSON por línea). Ambos pasan por la misma validación Zod e ingesta; una línea JSONL mal formada
-> responde `400` con su número de línea y un cuerpo sobre 256 KiB responde `413`.
-
-El plugin del **Auditor** recibe únicamente `AuditorService` (contrato `ReadOnlyAuditLog`) y solo
-registra rutas `GET`: no tiene acceso al logger que escribe ni al repositorio
-(`tests/unit/api_cli/auditoria-solo-lectura.test.ts`).
-
-**Códigos HTTP:** `400` validación Zod / propiedades desconocidas · `404` recurso inexistente ·
-`409` operación incompatible con el modo de reloj · `422` regla clínica o secuencia inválida ·
-`500` error inesperado sanitizado (sin _stack traces_ ni rutas internas).
-
 ---
 
-## 2. Requisitos, instalación y ejecución
+## Arranque rápido
 
-### Prerrequisitos
-
-- **Node.js `>= 22.12`**
-- **npm** (incluido con Node.js)
+**Prerrequisitos:** **Node.js `>= 22.12`** y **npm** (incluido con Node.js).
 
 ```bash
 npm install
 ```
+
+### Levantar ambos servicios (dos terminales)
+
+**Terminal 1 — simulador de camas (`:3001`)**
+
+PowerShell:
+
+```powershell
+$env:BED_SIM_SEED = '42'; $env:BED_SIM_FAST = '1'; npm run sim:camas
+```
+
+Bash:
+
+```bash
+BED_SIM_SEED=42 BED_SIM_FAST=1 npm run sim:camas
+```
+
+**Terminal 2 — API principal (`:3000`)**
+
+Con reloj real (retoma el estado guardado en `data/`):
+
+```powershell
+npm run dev
+```
+
+Arranque limpio con reloj manual, ideal para reproducir el día del desafío (`--clean` archiva la
+sesión anterior en `data/archivo/<ISO>/`, ver detalle en la sección **Auditoría inmutable** más abajo):
+
+PowerShell:
+
+```powershell
+$env:CLOCK_MODE = 'manual'; $env:CLOCK_INICIO = '2026-12-16T06:00'; npm run dev -- --clean
+```
+
+Bash:
+
+```bash
+CLOCK_MODE=manual CLOCK_INICIO=2026-12-16T06:00 npm run dev -- --clean
+```
+
+> En PowerShell las variables `$env:` persisten en la sesión de la terminal. Para volver al reloj real:
+> `Remove-Item Env:CLOCK_MODE, Env:CLOCK_INICIO`.
+
+Con el servidor arriba, abrir **Swagger UI** en <http://127.0.0.1:3000/docs>. En
+`POST /api/eventos/lote` se elige el tipo en el selector «Request body»: `application/json` para
+`{ "eventos": [...] }`, o `text/plain` / `application/x-ndjson` para pegar el contenido de
+`input/eventos.jsonl` tal cual, sin convertirlo.
+
+### CLI de procesamiento por lote y pruebas
+
+Procesa un archivo `.jsonl` completo con el mismo pipeline que la API y emite un reporte (eventos
+aceptados/duplicados/rechazados, cola final `R3`, escalamientos, boxes, alertas `R7` y métricas):
+
+```bash
+npm run procesar-lote -- --input input/eventos.jsonl --hasta 2026-12-16T12:00 --clean --json
+```
+
+Ejecutar pruebas y compuertas de calidad:
+
+```bash
+npm test
+npm run typecheck && npm run lint && npm run format:check && npm run build
+```
+
+<details>
+<summary>⚙️ Referencia completa de scripts, variables de entorno, CLI y archivos de <code>input/</code></summary>
 
 ### Scripts disponibles
 
@@ -183,63 +215,9 @@ npm install
 | `BED_SIMULATOR_URL` | URL `http`/`https`                             | `http://127.0.0.1:3001`     |
 | `DATA_DIR`          | ruta relativa confinada a la raíz del proyecto | `data`                      |
 
-### Levantar ambos servicios (dos terminales)
+### Opciones y restricciones del CLI
 
-**Terminal 1 — simulador de camas**
-
-PowerShell:
-
-```powershell
-$env:BED_SIM_SEED = '42'; $env:BED_SIM_FAST = '1'; npm run sim:camas
-```
-
-Bash:
-
-```bash
-BED_SIM_SEED=42 BED_SIM_FAST=1 npm run sim:camas
-```
-
-**Terminal 2 — API principal**
-
-Con reloj real (retoma el estado guardado en `data/`):
-
-```powershell
-npm run dev
-```
-
-Arranque limpio con reloj manual, ideal para reproducir el día del desafío (`--clean` archiva la
-sesión anterior, ver [auditoría](#auditoría-inmutable-auditjsonl)):
-
-PowerShell:
-
-```powershell
-$env:CLOCK_MODE = 'manual'; $env:CLOCK_INICIO = '2026-12-16T06:00'; npm run dev -- --clean
-```
-
-Bash:
-
-```bash
-CLOCK_MODE=manual CLOCK_INICIO=2026-12-16T06:00 npm run dev -- --clean
-```
-
-> En PowerShell las variables `$env:` persisten en la sesión de la terminal. Para volver al reloj real:
-> `Remove-Item Env:CLOCK_MODE, Env:CLOCK_INICIO`.
-
-Con el servidor arriba, abrir **Swagger UI** en <http://127.0.0.1:3000/docs>. En
-`POST /api/eventos/lote` se elige el tipo en el selector «Request body»: `application/json` para
-`{ "eventos": [...] }`, o `text/plain` / `application/x-ndjson` para pegar el contenido de
-`input/eventos.jsonl` tal cual, sin convertirlo.
-
-### CLI de procesamiento por lote
-
-Procesa un archivo `.jsonl` completo con el mismo pipeline que la API y emite un reporte (eventos
-aceptados/duplicados/rechazados, cola final `R3`, escalamientos, boxes, alertas `R7` y métricas):
-
-```bash
-npm run procesar-lote -- --input input/eventos.jsonl --hasta 2026-12-16T12:00 --clean --json
-```
-
-Opciones: `--input <ruta>` (por defecto `input/eventos.jsonl`), `--hasta <instante>`,
+Opciones de `procesar-lote`: `--input <ruta>` (por defecto `input/eventos.jsonl`), `--hasta <instante>`,
 `--data-dir <ruta>`, `--clean`, `--json`. Las rutas se confinan con `resolveWithin` (rechaza _path
 traversal_). Código de salida `0` en éxito, `1` ante argumentos inválidos, rutas inseguras o errores
 de archivo.
@@ -248,16 +226,6 @@ de archivo.
 > evento JSON por línea, como `input/eventos.jsonl`). **No admite archivos `.json` estándar**
 > (`[...]` o `{ "eventos": [...] }`): cada línea se interpretaría como un evento y se reportaría
 > como inválida. Para enviar JSON estándar, usa la API (`POST /api/eventos/lote`).
-
-### Pruebas y calidad
-
-```bash
-npm test
-```
-
-```bash
-npm run typecheck && npm run lint && npm run format:check && npm run build
-```
 
 Las suites de integración (`tests/integration/`) levantan el simulador real en un puerto efímero con
 semilla y modo rápido, reproducen `input/eventos.jsonl` y comparan contra
@@ -276,9 +244,116 @@ semilla y modo rápido, reproducen `input/eventos.jsonl` y comparan contra
 | `sistema_camas.json`        | Proyecto | Timeout, reintentos, puerto, latencias y tasa de fallos.    |
 | `boxes.json`                | Proyecto | Inventario `BOX-1` a `BOX-8`.                               |
 
+</details>
+
 ---
 
-## 3. Modelo de estados del paciente
+## Endpoints por rol y vista previa de Swagger UI (`/docs`)
+
+Las rutas están agrupadas en Swagger UI por actor:
+
+| Rol (tag Swagger)            | Método y ruta                              | Descripción                                                                                                |
+| ---------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| **Salud**                    | `GET /health`                              | Estado, hora del `Clock`, `clock_mode` y URL del sistema de camas.                                         |
+|                              | `GET /api/estado`                          | Resumen: cola por categoría, excedidos, `pendiente_de_box`, boxes y alertas.                               |
+| **Triage**                   | `POST /api/eventos`                        | Ingesta de un evento: `201` aceptado, `200` duplicado (`CA3`), `422` (`CA4`).                              |
+|                              | `POST /api/eventos/lote`                   | Lote JSON (`application/json`, `{ eventos: [...] }`) o JSONL crudo (`text/plain`, `application/x-ndjson`). |
+| **Operador / Jefe de Turno** | `GET /api/cola`                            | Quién sigue: `MAIN_QUEUE` en orden `R3` con espera, objetivo, exceso.                                      |
+|                              | `GET /api/boxes`                           | Inventario de boxes y pacientes en `pendiente_de_box`.                                                     |
+|                              | `POST /api/boxes/solicitar/:pacienteId`    | Solicita box al sistema de camas (`R5`; contingencia `R6`).                                                |
+|                              | `POST /api/boxes/reprocesar-pendientes`    | Reprocesa los `pendiente_de_box` en orden `R3` con su clave original.                                      |
+|                              | `GET /api/alertas?canal=R7\|R6`            | Alertas de saturación `R7` y operativas `R6`, en canales separados.                                        |
+|                              | `PATCH /api/alertas/config`                | Habilita/deshabilita categorías para `R7` en caliente.                                                     |
+| **Auditor (solo lectura)**   | `GET /api/auditoria`                       | Lista la bitácora completa; admite filtros de manera opcional combinados (AND) y paginación.               |
+|                              | `GET /api/auditoria/pacientes/:pacienteId` | Línea de tiempo inmutable de un paciente.                                                                  |
+|                              | `GET /api/auditoria/eventos/:eventId`      | Registros de un `event_id` (original, duplicados, rechazos).                                               |
+|                              | `GET /api/auditoria/metricas`              | Conteos por acción, escalamientos, camas/`R6` e ingesta.                                                   |
+| **Simulación**               | `POST /api/simulacion/avanzar-tiempo`      | Avanza el `ManualClock` (`{ minutos }` o `{ hasta }`); `409` con reloj real.                               |
+
+Además: `GET /openapi.json` (especificación OpenAPI 3.0.3) y `GET /docs` (Swagger UI).
+
+> **Formatos del lote web:** `POST /api/eventos/lote` acepta tanto **JSON** (`application/json`,
+> `{ "eventos": [...] }`) como **JSONL crudo** (`text/plain` o `application/x-ndjson`, un evento
+> JSON por línea). Ambos pasan por la misma validación Zod e ingesta; una línea JSONL mal formada
+> responde `400` con su número de línea y un cuerpo sobre 256 KiB responde `413`.
+
+El plugin del **Auditor** recibe únicamente `AuditorService` (contrato `ReadOnlyAuditLog`) y solo
+registra rutas `GET`: no tiene acceso al logger que escribe ni al repositorio
+(`tests/unit/api_cli/auditoria-solo-lectura.test.ts`).
+
+**Códigos HTTP:** `400` validación Zod / propiedades desconocidas · `404` recurso inexistente ·
+`409` operación incompatible con el modo de reloj · `422` regla clínica o secuencia inválida ·
+`500` error inesperado sanitizado (sin _stack traces_ ni rutas internas).
+
+### Capturas principales de operación
+
+![Vista general de Swagger UI — Salud, Triage y Operador / Jefe de Turno](docs/img/api_1.jpg)
+_Encabezado de Swagger UI (OpenAPI 3.0.3) y primeros grupos operativos: Salud, Triage y el inicio de Operador / Jefe de Turno._
+
+![Respuesta consolidada de la ingesta por lote](docs/img/api_carga_lote_3.jpg)
+_Respuesta `200 OK` de `POST /api/eventos/lote` con el resumen consolidado: 298 eventos aceptados, 9 duplicados ignorados por idempotencia (`CA3`), 4 secuencias clínicas inválidas rechazadas (`CA4`) y 1 alerta de saturación emitida (`R7`)._
+
+![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_3.jpg)
+_Respuesta `200 OK` de `GET /api/cola` con los 46 pacientes activos ordenados por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento._
+
+![Registros devueltos por la bitácora de auditoría](docs/img/api_auditoria_3.jpg)
+_Respuesta `200 OK` de `GET /api/auditoria?limit=50` devolviendo la secuencia cronológica de eventos auditados en `audit.jsonl`._
+
+<details>
+<summary>📸 Ver recorrido completo paso a paso en Swagger UI (12 capturas)</summary>
+
+#### 1. Vista general de la API por roles
+
+![Vista general de Swagger UI — Salud, Triage y Operador / Jefe de Turno](docs/img/api_1.jpg)
+_Encabezado de Swagger UI (OpenAPI 3.0.3) y primeros grupos operativos: Salud, Triage y el inicio de Operador / Jefe de Turno._
+
+![Vista general de Swagger UI — Endpoints de Operador / Jefe de Turno](docs/img/api_2.jpg)
+_Detalle completo de los endpoints del módulo Operador / Jefe de Turno (`R3`, gestión de boxes `R5`/`R6` y alertas `R7`)._
+
+![Vista general de Swagger UI — Auditor (Solo Lectura) y Simulación](docs/img/api_3.jpg)
+_Secciones finales de la API: Auditor (Solo Lectura) con consultas `GET` sobre la bitácora inmutable y Simulación (`ManualClock`)._
+
+#### 2. Ingesta masiva de eventos (`POST /api/eventos/lote`)
+
+![Endpoint POST /api/eventos/lote en la sección Triage](docs/img/api_carga_lote_1.jpg)
+_Sección Triage en Swagger UI destacando el endpoint `POST /api/eventos/lote` para procesamiento masivo._
+
+![Carga de lote JSONL crudo en Swagger UI](docs/img/api_carga_lote_2.jpg)
+_Petición en `POST /api/eventos/lote` recibiendo el contenido crudo de `input/eventos.jsonl` en formato `text/plain`._
+
+![Respuesta consolidada de la ingesta por lote](docs/img/api_carga_lote_3.jpg)
+_Respuesta `200 OK` del servidor con el resumen consolidado del lote: 298 eventos aceptados, 9 duplicados ignorados por idempotencia (`CA3`), 4 secuencias clínicas inválidas rechazadas (`CA4`) y 1 alerta de saturación emitida (`R7`)._
+
+#### 3. Consulta de prioridad de cola (`GET /api/cola`)
+
+![Endpoint de consulta de cola en el rol Operador / Jefe de Turno](docs/img/api_cola_1.jpg)
+_Panel del Operador / Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)._
+
+![Detalle de ejecución de GET /api/cola en Swagger UI](docs/img/api_cola_2.jpg)
+_Vista desplegada de `GET /api/cola` lista para ejecutar la consulta de prioridad clínica sin parámetros adicionales._
+
+![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_3.jpg)
+_Respuesta `200 OK` de `GET /api/cola` con los 46 pacientes activos ordenados por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento._
+
+#### 4. Consulta de Auditoría de bitácora inmutable (`GET /api/auditoria`)
+
+![Endpoints de solo lectura del rol Auditor](docs/img/api_auditoria_1.jpg)
+_Sección Auditor (Solo Lectura) en Swagger UI, mostrando las rutas `GET` disponibles sobre la bitácora inmutable._
+
+![Filtros de consulta de GET /api/auditoria en Swagger UI](docs/img/api_auditoria_2.jpg)
+_Vista desplegada de `GET /api/auditoria` con sus filtros opcionales combinables (`AND`) para auditar eventos, acciones o pacientes._
+
+![Registros devueltos por la bitácora de auditoría](docs/img/api_auditoria_3.jpg)
+_Respuesta `200 OK` de `GET /api/auditoria?limit=50` sin filtros adicionales, devolviendo la secuencia cronológica de eventos auditados en `audit.jsonl`._
+
+</details>
+
+---
+
+## Detalle técnico y especificaciones (desplegables)
+
+<details>
+<summary>🔄 Modelo de estados del paciente y validación de secuencia (<code>CA4</code>)</summary>
 
 ```mermaid
 stateDiagram-v2
@@ -333,9 +408,10 @@ Las operaciones de box tienen sus propios rechazos (`BOX_INEXISTENTE`, `BOX_OCUP
    se audita `BOX_FALLIDO` con nota `R6_CONTINGENCIA` y métricas, y se emite la alerta operativa
    `R6`. La respuesta HTTP es `200` con `resultado: "contingencia"`.
 
----
+</details>
 
-## 4. Decisiones técnicas y reglas de negocio
+<details>
+<summary>📐 Decisiones técnicas, reglas de negocio (<code>R1</code>–<code>R7</code>) y criterios (<code>CA1</code>–<code>CA6</code>)</summary>
 
 ### Reglas y criterios de aceptación
 
@@ -476,9 +552,10 @@ la primera nueva falla para no alterar el orden.
 
 ![Funcionamiento del modo simulación con ManualClock](docs/img/diagrama_modulo_simulacion.jpg)
 
----
+</details>
 
-## 5. Contrato del simulador de camas (`src/bed_simulator/`)
+<details>
+<summary>🛏️ Contrato del simulador de camas (<code>src/bed_simulator/</code>)</summary>
 
 Servicio HTTP independiente (Fastify, `127.0.0.1:3001` por defecto) que cumple el contrato de
 `input/sistema_camas_simulado.md`.
@@ -523,9 +600,10 @@ que nadie tiene dos boxes.
   `forzarLatencia(ms, n)`, `forzarSecuencia(pasos)`, `forzarCaida(activa)` y `restablecer()`, usados
   para escenificar `CA5` y `CA6` de forma determinista.
 
----
+</details>
 
-## 6. Uso de inteligencia artificial en el desarrollo
+<details>
+<summary>🤖 Uso de inteligencia artificial en el desarrollo</summary>
 
 La IA se usó como herramienta de ingeniería dentro de un proceso gobernado de principio a fin por
 una persona, articulado en **tres etapas** y con cierre validado fase por fase antes de cada
@@ -573,13 +651,15 @@ de cada etapa:
 - **Ajuste continuo:** corrección de cualquier discrepancia detectada entre las especificaciones
   iniciales y el comportamiento real del sistema.
 
+</details>
+
 ---
 
-## 7. Estructura del repositorio
+## Estructura del repositorio
 
 ```text
 gestion-urgencia/
-├── input/            # Datos y configuración (ficticios); ver sección 2
+├── input/            # Datos y configuración (ficticios)
 ├── data/             # audit.jsonl, state.snapshot.json y archivo/<ISO>/ (generado)
 ├── docs/
 │   ├── img/          # Diagramas técnicos y capturas de Swagger UI
@@ -596,71 +676,3 @@ gestion-urgencia/
 ├── CLAUDE.md         # Reglas globales del proyecto
 └── package.json
 ```
-
----
-
-## 8. Vista previa del sistema (Swagger UI)
-
-Capturas de la API desplegada y probada desde `/docs`, siguiendo el flujo completo de operación:
-
-### 1. Vista general de la API por roles
-
-![Vista general de Swagger UI — Salud, Triage y Operador / Jefe de Turno](docs/img/api_1.jpg)
-_Encabezado de Swagger UI (OpenAPI 3.0.3) y primeros grupos operativos: Salud, Triage y el inicio de Operador / Jefe de Turno._
-
-![Vista general de Swagger UI — Endpoints de Operador / Jefe de Turno](docs/img/api_2.jpg)
-_Detalle completo de los endpoints del módulo Operador / Jefe de Turno (`R3`, gestión de boxes `R5`/`R6` y alertas `R7`)._
-
-![Vista general de Swagger UI — Auditor (Solo Lectura) y Simulación](docs/img/api_3.jpg)
-_Secciones finales de la API: Auditor (Solo Lectura) con consultas `GET` sobre la bitácora inmutable y Simulación (`ManualClock`)._
-
-### 2. Ingesta masiva de eventos (`POST /api/eventos/lote`)
-
-![Endpoint POST /api/eventos/lote en la sección Triage](docs/img/api_carga_lote_1.jpg)
-_Sección Triage en Swagger UI destacando el endpoint `POST /api/eventos/lote` para procesamiento masivo._
-
-![Carga de lote JSONL crudo en Swagger UI](docs/img/api_carga_lote_2.jpg)
-_Petición en `POST /api/eventos/lote` recibiendo el contenido crudo de `input/eventos.jsonl` en formato `text/plain`._
-
-![Respuesta consolidada de la ingesta por lote](docs/img/api_carga_lote_3.jpg)
-_Respuesta `200 OK` del servidor con el resumen consolidado del lote: 298 eventos aceptados, 9 duplicados ignorados por idempotencia (`CA3`), 4 secuencias clínicas inválidas rechazadas (`CA4`) y 1 alerta de saturación emitida (`R7`)._
-
-### 3. Consulta de prioridad de cola (`GET /api/cola`)
-
-![Endpoint de consulta de cola en el rol Operador / Jefe de Turno](docs/img/api_cola_1.jpg)
-_Panel del Operador / Jefe de Turno en Swagger UI destacando el endpoint `GET /api/cola` para consultar el orden de atención (`MAIN_QUEUE`)._
-
-![Detalle de ejecución de GET /api/cola en Swagger UI](docs/img/api_cola_2.jpg)
-_Vista desplegada de `GET /api/cola` lista para ejecutar la consulta de prioridad clínica sin parámetros adicionales._
-
-![Respuesta de MAIN_QUEUE ordenada por prioridad R3](docs/img/api_cola_3.jpg)
-_Respuesta `200 OK` de `GET /api/cola` con los 46 pacientes activos ordenados por categoría efectiva y tiempo de espera (`R3`), detallando el tiempo objetivo y si existe exceso o escalamiento._
-
-### 4. Consulta de Auditoría de bitácora inmutable (`GET /api/auditoria`)
-
-![Endpoints de solo lectura del rol Auditor](docs/img/api_auditoria_1.jpg)
-_Sección Auditor (Solo Lectura) en Swagger UI, mostrando las rutas `GET` disponibles sobre la bitácora inmutable._
-
-![Filtros de consulta de GET /api/auditoria en Swagger UI](docs/img/api_auditoria_2.jpg)
-_Vista desplegada de `GET /api/auditoria` con sus filtros opcionales combinables (`AND`) para auditar eventos, acciones o pacientes._
-
-![Registros devueltos por la bitácora de auditoría](docs/img/api_auditoria_3.jpg)
-_Respuesta `200 OK` de `GET /api/auditoria?limit=50` sin filtros adicionales, devolviendo la secuencia cronológica de eventos auditados en `audit.jsonl`._
-
----
-
-## 9. Resumen visual de la solución
-
-Láminas ejecutivas que sintetizan el funcionamiento clínico, la resiliencia operativa y la arquitectura interna de la solución:
-
-### Flujo clínico y control de tiempos (`R2`, `R3`, `R4`, `R7`)
-
-![Cómo protegemos al paciente: Prioridad y Control de Tiempos](docs/presentacion/1-flujo-clinico-y-tiempos.png)
-
-### Continuidad operativa ante fallos de camas (`R5`, `R6`)
-
-![Continuidad Operativa: ¿Qué pasa si falla el Sistema de Camas?](docs/presentacion/2-continuidad-operativa-camas.png)
-
-### Anatomía del motor central, roles y auditoría
-
-![Anatomía del Sistema: Motor Central, Roles y Auditoría](docs/presentacion/3-arquitectura-motor-y-modulos.png)
